@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QRShield — Blockchain QR Code Verification Registry</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L4 5v6c0 5 3.5 9.7 8 11 4.5-1.3 8-6 8-11V5l-8-3z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <h1>QRShield</h1>
+          <p class="subtitle">Malicious QR Code Verification Registry Using Blockchain</p>
+        </div>
+      </div>
+      <div id="chainStatusPill" class="status-pill">Checking chain...</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Summary Stats -->
+    <section class="stats-grid" aria-label="Registry Statistics">
+      <div class="stat-card">
+        <span class="stat-label">Verified QRs</span>
+        <strong id="statVerified" class="stat-value text-green">—</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Revoked QRs</span>
+        <strong id="statRevoked" class="stat-value text-amber">—</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Flagged Malicious</span>
+        <strong id="statFlagged" class="stat-value text-red">—</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Mined Blocks</span>
+        <strong id="statBlocks" class="stat-value">—</strong>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="scan" role="tab" aria-selected="true">Scan &amp; Verify</button>
+      <button class="tab-btn" data-tab="register" role="tab" aria-selected="false">Register QR (Business)</button>
+      <button class="tab-btn" data-tab="registry" role="tab" aria-selected="false">Registry</button>
+      <button class="tab-btn" data-tab="explorer" role="tab" aria-selected="false">Blockchain Explorer</button>
+    </nav>
+
+    <!-- TAB 1: Scan & Verify -->
+    <section id="tab-scan" class="tab-panel active">
+      <div class="card">
+        <h2>Verify a QR Code Before Opening</h2>
+        <p class="muted">
+          Scan using your camera, upload a QR image, or paste the URL / UPI payment link.
+          QRShield checks its SHA-256 hash on the blockchain and analyzes it for phishing (quishing) indicators.
+        </p>
+
+        <div class="scanner-actions">
+          <button id="startCameraBtn" class="btn btn-primary" type="button">Start Camera Scan</button>
+          <button id="stopCameraBtn" class="btn btn-secondary hidden" type="button">Stop Camera</button>
+          <label class="btn btn-secondary file-btn">
+            Upload QR Image
+            <input id="qrFileInput" type="file" accept="image/*" hidden />
+          </label>
+        </div>
+
+        <div id="cameraContainer" class="camera-box hidden">
+          <video id="cameraVideo" playsinline muted></video>
+          <canvas id="cameraCanvas" hidden></canvas>
+          <p class="camera-hint">Point your camera at a QR code to verify it automatically.</p>
+        </div>
+
+        <form id="verifyForm" class="verify-form">
+          <label for="payloadInput">QR Payload (URL, UPI Link, or Text)</label>
+          <div class="input-row">
+            <input
+              id="payloadInput"
+              type="text"
+              placeholder="https://... or upi://pay?pa=..."
+              required
+            />
+            <button class="btn btn-primary" type="submit">Verify Now</button>
+          </div>
+        </form>
+
+        <div class="samples">
+          <span class="muted">Try sample:</span>
+          <button type="button" class="chip" data-sample="https://portal.university.edu/fee-payment">Verified URL</button>
+          <button type="button" class="chip" data-sample="upi://pay?pa=campusstore@okicici&pn=CampusStore&cu=INR">Verified UPI</button>
+          <button type="button" class="chip" data-sample="http://198.51.100.42/free-kyc-update?ref=urgent">Flagged Phishing QR</button>
+          <button type="button" class="chip" data-sample="https://bit.ly/3xFakeKyc">Suspicious Shortener</button>
+        </div>
+      </div>
+
+      <div id="verifyResult" class="card hidden"></div>
+    </section>
+
+    <!-- TAB 2: Register Official QR -->
+    <section id="tab-register" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <h2>Register Official Business QR</h2>
+          <p class="muted">
+            Businesses publish the SHA-256 hash of their official payment or website QR code onto the blockchain
+            so customers can confirm it is genuine.
+          </p>
+
+          <form id="registerForm" class="form-stack">
+            <div class="field">
+              <label for="regBusinessName">Business / Organization Name</label>
+              <input id="regBusinessName" type="text" placeholder="e.g. Campus Store Pvt Ltd" required />
+            </div>
+
+            <div class="field">
+              <label for="regDomain">Official Domain</label>
+              <input id="regDomain" type="text" placeholder="e.g. campusstore.in" required />
+            </div>
+
+            <div class="field">
+              <label for="regLabel">QR Purpose / Label</label>
+              <input id="regLabel" type="text" placeholder="e.g. Counter #2 UPI Payment" required />
+            </div>
+
+            <div class="field">
+              <label for="regCategory">Category</label>
+              <select id="regCategory">
+                <option value="url">Website URL</option>
+                <option value="payment">Payment (UPI / Wallet)</option>
+                <option value="document">Document / Portal</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="regPayload">Exact QR Payload (URL or UPI String)</label>
+              <input id="regPayload" type="text" placeholder="https://example.com/pay or upi://pay?..." required />
+            </div>
+
+            <div class="field">
+              <label for="regWallet">Wallet Address (optional)</label>
+              <input id="regWallet" type="text" placeholder="0x... (auto-generated if empty)" />
+            </div>
+
+            <button class="btn btn-primary" type="submit">Register &amp; Mine Block</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Generated Official QR</h3>
+          <div id="registerOutput" class="empty-state">
+            Submit the form to record your QR hash on the blockchain and generate a downloadable QR code.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Registry -->
+    <section id="tab-registry" class="tab-panel">
+      <div class="card">
+        <div class="panel-header">
+          <div>
+            <h2>On-Chain QR Registry</h2>
+            <p class="muted">Browse verified, revoked, and reported QR hashes stored on the ledger.</p>
+          </div>
+          <div class="filters">
+            <input id="registrySearch" type="search" placeholder="Search business, label, hash..." />
+            <select id="registryFilter">
+              <option value="ALL">All Statuses</option>
+              <option value="VERIFIED">Verified</option>
+              <option value="REVOKED">Revoked</option>
+              <option value="FLAGGED">Flagged</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Business / Label</th>
+                <th>Category</th>
+                <th>SHA-256 Hash</th>
+                <th>Block</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="registryBody">
+              <tr><td colspan="6" class="muted center">Loading registry...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Blockchain Explorer -->
+    <section id="tab-explorer" class="tab-panel">
+      <div class="card">
+        <div class="panel-header">
+          <div>
+            <h2>Blockchain Ledger Explorer</h2>
+            <p class="muted">Every registration, revocation, and malicious report is sealed in a mined SHA-256 block.</p>
+          </div>
+          <button id="verifyChainBtn" class="btn btn-secondary" type="button">Verify Chain Integrity</button>
+        </div>
+        <div id="chainIntegrityBanner" class="banner hidden"></div>
+        <div id="blocksList" class="blocks-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <p>QRShield &mdash; Blockchain Security Mini Project &bull; Smart contract included at <code>contracts/QRRegistry.sol</code></p>
+  </footer>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script src="app.js" defer></script>
+</body>
+</html>
