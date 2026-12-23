@@ -34,12 +34,37 @@ function formatDate(iso) {
   });
 }
 
+function formatCategory(cat) {
+  const map = { url: 'URL', payment: 'Payment', document: 'Document', unknown: 'Unknown' };
+  return map[String(cat || '').toLowerCase()] || String(cat || 'Unknown');
+}
+
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.classList.add('hidden'), 3400);
+  showToast._timer = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+document.getElementById('toast').addEventListener('click', () => {
+  document.getElementById('toast').classList.add('hidden');
+});
+
+// Mobile navigation drawer toggle
+const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+const mobileNavDrawer = document.getElementById('mobileNavDrawer');
+if (mobileMenuBtn && mobileNavDrawer) {
+  mobileMenuBtn.addEventListener('click', () => {
+    const isHidden = mobileNavDrawer.classList.toggle('hidden');
+    mobileMenuBtn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+  });
+  mobileNavDrawer.querySelectorAll('a').forEach((link) => {
+    link.addEventListener('click', () => {
+      mobileNavDrawer.classList.add('hidden');
+      mobileMenuBtn.setAttribute('aria-expanded', 'false');
+    });
+  });
 }
 
 async function copyText(text, label = 'Copied to clipboard') {
@@ -198,28 +223,39 @@ async function refreshAll() {
 }
 
 // ─── Risk Gauge SVG Helper ────────────────────────────────────────────────────
-function renderRiskGauge(score, level) {
+function renderRiskGauge(score, level, verdict = '') {
   const radius = 29;
   const circ = 2 * Math.PI * radius;
   const clamped = Math.max(0, Math.min(100, Number(score) || 0));
   const offset = circ - (clamped / 100) * circ;
-  const color = level === 'HIGH' ? '#dc2626' : level === 'MEDIUM' ? '#d97706' : '#059669';
+  const isBlockedStatus = verdict === 'REVOKED' || verdict === 'FLAGGED';
+  const color =
+    level === 'HIGH'
+      ? '#dc2626'
+      : level === 'MEDIUM'
+        ? '#d97706'
+        : isBlockedStatus
+          ? '#64748b'
+          : '#059669';
 
   return `
-    <div class="risk-gauge" aria-label="Phishing risk score ${clamped} out of 100">
-      <svg width="72" height="72" viewBox="0 0 72 72">
-        <circle cx="36" cy="36" r="${radius}" fill="none" stroke="rgba(15,23,42,0.12)" stroke-width="6" />
-        <circle
-          cx="36" cy="36" r="${radius}" fill="none"
-          stroke="${color}" stroke-width="6" stroke-linecap="round"
-          stroke-dasharray="${circ.toFixed(2)}"
-          stroke-dashoffset="${offset.toFixed(2)}"
-        />
-      </svg>
-      <div class="risk-gauge-text">
-        <strong style="color:${color}">${clamped}</strong>
-        <span>${escapeHtml(level)}</span>
+    <div class="risk-gauge-wrap">
+      <div class="risk-gauge" aria-label="Heuristic URL phishing risk score ${clamped} out of 100">
+        <svg width="72" height="72" viewBox="0 0 72 72">
+          <circle cx="36" cy="36" r="${radius}" fill="none" stroke="rgba(15,23,42,0.12)" stroke-width="6" />
+          <circle
+            cx="36" cy="36" r="${radius}" fill="none"
+            stroke="${color}" stroke-width="6" stroke-linecap="round"
+            stroke-dasharray="${circ.toFixed(2)}"
+            stroke-dashoffset="${offset.toFixed(2)}"
+          />
+        </svg>
+        <div class="risk-gauge-text">
+          <strong style="color:${color}">${clamped}</strong>
+          <span>${escapeHtml(level)}</span>
+        </div>
       </div>
+      <span class="risk-gauge-caption">URL Risk</span>
     </div>
   `;
 }
@@ -303,7 +339,7 @@ async function verifyPayload(payload) {
           <h4 class="verdict-heading">${verdictLabelMap[data.verdict] || data.verdict}</h4>
           <p class="verdict-msg">${escapeHtml(data.verdictMessage)}</p>
         </div>
-        ${renderRiskGauge(data.analysis.riskScore, data.analysis.riskLevel)}
+        ${renderRiskGauge(data.analysis.riskScore, data.analysis.riskLevel, data.verdict)}
       </div>
 
       <div class="meta-grid">
@@ -629,6 +665,12 @@ async function loadRegistry() {
     if (q) params.set('q', q);
 
     const { records } = await api(`/api/registry?${params.toString()}`);
+    const countLabel = document.getElementById('registryCountLabel');
+    if (countLabel) {
+      countLabel.textContent = `Showing ${records.length} ${records.length === 1 ? 'record' : 'records'}${
+        appState.statusFilter !== 'ALL' ? ` · Filtered: ${appState.statusFilter}` : ''
+      }`;
+    }
     if (!records.length) {
       tbody.innerHTML = '<tr><td colspan="7" class="muted center" style="padding:28px;">No matching QR records found.</td></tr>';
       return;
@@ -644,10 +686,10 @@ async function loadRegistry() {
             <strong>${escapeHtml(r.businessName || 'Community Report')}</strong>
             <span>${escapeHtml(r.label)}${r.businessDomain ? ` · ${escapeHtml(r.businessDomain)}` : ''}</span>
           </td>
-          <td><span class="cat-badge">${escapeHtml(r.category)}</span></td>
-          <td>
-            <code style="font-size:0.76rem;" title="${escapeHtml(r.payloadHash)}">${escapeHtml(shortHash(r.payloadHash, 10, 6))}</code>
-            <button type="button" class="copy-inline" style="margin-left:6px;" data-copy-hash="${escapeHtml(r.payloadHash)}">Copy</button>
+          <td><span class="cat-badge">${escapeHtml(formatCategory(r.category))}</span></td>
+          <td class="digest-cell">
+            <code style="font-size:0.75rem;" title="${escapeHtml(r.payloadHash)}">${escapeHtml(shortHash(r.payloadHash, 8, 5))}</code>
+            <button type="button" class="copy-inline" style="margin-left:5px;" data-copy-hash="${escapeHtml(r.payloadHash)}">Copy</button>
           </td>
           <td><strong>#${r.blockIndex}</strong></td>
           <td>${r.reportCount > 0 ? `<span style="color:var(--red);font-weight:700;">${r.reportCount}</span>` : '<span class="muted">0</span>'}</td>
@@ -841,6 +883,34 @@ document.getElementById('verifyChainBtn').addEventListener('click', async () => 
   }
 });
 
+// Safe single-pass Solidity syntax highlighter
+function highlightSolidity(source) {
+  const tokenRegex =
+    /(\/\*[\s\S]*?\*\/|\/\/.*$|"(?:\\.|[^"\\])*"|\b(?:pragma|solidity|contract|enum|struct|mapping|event|modifier|function|external|public|view|returns|memory|calldata|storage|indexed|require|emit|if|return)\b|\b(?:bytes32|string|address|bool|uint256|QRStatus|Business|QREntry)\b|\b\d+\b)/gm;
+
+  let out = '';
+  let lastIndex = 0;
+  let match;
+  while ((match = tokenRegex.exec(source)) !== null) {
+    out += escapeHtml(source.slice(lastIndex, match.index));
+    const tok = match[0];
+    if (tok.startsWith('//') || tok.startsWith('/*')) {
+      out += `<span class="tok-cmt">${escapeHtml(tok)}</span>`;
+    } else if (tok.startsWith('"')) {
+      out += `<span class="tok-str">${escapeHtml(tok)}</span>`;
+    } else if (/^\d+$/.test(tok)) {
+      out += `<span class="tok-num">${escapeHtml(tok)}</span>`;
+    } else if (/^(bytes32|string|address|bool|uint256|QRStatus|Business|QREntry)$/.test(tok)) {
+      out += `<span class="tok-type">${escapeHtml(tok)}</span>`;
+    } else {
+      out += `<span class="tok-kw">${escapeHtml(tok)}</span>`;
+    }
+    lastIndex = tokenRegex.lastIndex;
+  }
+  out += escapeHtml(source.slice(lastIndex));
+  return out;
+}
+
 // ─── Section 06: Smart Contract Loader ────────────────────────────────────────
 async function loadContract() {
   try {
@@ -848,7 +918,7 @@ async function loadContract() {
     appState.contractSource = data.source;
     document.getElementById('contractFilename').textContent = data.filename;
     document.getElementById('contractMeta').textContent = `Solidity ${data.solidityVersion} • ${data.lineCount} lines • ${data.license}`;
-    document.getElementById('contractCode').textContent = data.source;
+    document.getElementById('contractCode').innerHTML = highlightSolidity(data.source);
   } catch (err) {
     document.getElementById('contractCode').textContent = `// Failed to load contract: ${err.message}`;
   }

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
+  <script src="/vendor/jsQR.js" defer></script>
 </head>
 <body>
   <!-- Sticky Navigation -->
@@ -42,8 +42,25 @@
           <span class="status-dot"></span>
           <span>Syncing Ledger</span>
         </div>
+        <button id="mobileMenuBtn" class="menu-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobileNavDrawer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
       </div>
     </div>
+    <nav id="mobileNavDrawer" class="mobile-nav hidden" aria-label="Mobile Navigation">
+      <div class="container mobile-nav-inner">
+        <a href="#verify" class="mobile-nav-link">Verify QR</a>
+        <a href="#register" class="mobile-nav-link">Register</a>
+        <a href="#registry" class="mobile-nav-link">Registry</a>
+        <a href="#ledger" class="mobile-nav-link">Ledger</a>
+        <a href="#architecture" class="mobile-nav-link">Architecture</a>
+        <a href="#contract" class="mobile-nav-link">Smart Contract</a>
+      </div>
+    </nav>
   </header>
 
   <!-- Hero Section -->
@@ -235,7 +252,7 @@
               <input
                 id="payloadInput"
                 type="text"
-                placeholder="https://example.com/pay  or  upi://pay?pa=merchant@bank"
+                placeholder="https://domain.com/pay or upi://pay?pa=..."
                 autocomplete="off"
                 required
               />
@@ -383,7 +400,7 @@
         <div class="toolbar">
           <div class="search-wrap">
             <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input id="registrySearch" type="search" placeholder="Search business, domain, label, or SHA-256 hash..." />
+            <input id="registrySearch" type="search" placeholder="Search issuer, domain, label, or hash..." />
           </div>
 
           <div class="filter-pills" id="statusFilterPills" role="group" aria-label="Filter by status">
@@ -394,6 +411,10 @@
           </div>
 
           <button id="refreshRegistryBtn" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+        </div>
+
+        <div id="registrySummaryBar" class="registry-meta-bar">
+          <span id="registryCountLabel">Showing 0 records</span>
         </div>
 
         <div class="table-wrap">
@@ -440,8 +461,8 @@
             <strong>SHA-256 (FIPS 180-4)</strong>
           </div>
           <div class="consensus-item">
-            <span>Consensus Mechanism</span>
-            <strong>Proof-of-Work (Difficulty: <span id="consensusDiff">2</span>)</strong>
+            <span class="consensus-label">Consensus Mechanism</span>
+            <strong>Proof-of-Work (Difficulty: <span id="consensusDiff" class="inline-num">2</span>)</strong>
           </div>
           <div class="consensus-item">
             <span>Latest Block Hash</span>

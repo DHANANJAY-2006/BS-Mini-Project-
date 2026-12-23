@@ -100,7 +100,8 @@ app.post('/api/verify', (req, res) => {
       verdictMessage = `WARNING: This QR code was revoked by ${record.businessName}. Do not use it.`;
     } else if (record.status === 'FLAGGED') {
       verdict = 'FLAGGED';
-      verdictMessage = `DANGER: This QR code has been flagged as malicious on-chain (${record.reportCount} report(s)).`;
+      const reportWord = record.reportCount === 1 ? 'report' : 'reports';
+      verdictMessage = `DANGER: This QR code has been flagged as malicious on-chain (${record.reportCount} ${reportWord}).`;
     }
   } else if (analysis.riskLevel === 'HIGH') {
     verdictMessage =
