@@ -6,14 +6,13 @@ A full-stack blockchain security application that stops **QR-code phishing (quis
 
 ## Key Features
 
-- **Multi-Engine Real-Time Threat Intelligence (10+ Live Checks, Zero Keys Required):**
-  - **OpenPhish Live Feed** & **Phishing Army Blocklist** (148,000+ active phishing URLs & domains synced automatically).
+- **Multi-Engine Real-Time Threat Intelligence (12+ Live Checks, Zero Keys Required):**
+  - **Cloudflare Security DNS (`1.1.1.2` Sinkhole)**, **OpenPhish Live Feed**, **CERT Polska CSIRT Blocklist**, & **Phishing Army Blocklist** (`280,000+` active phishing URLs & domains synced automatically).
   - **PhishStats API** & **URLScan.io Public Search API** for historical malicious scan verdicts.
-  - **Authoritative IANA RDAP Lookup** (1,200+ TLDs) for exact domain age & registrar verification.
-  - **Tranco Global Top-1M Domain Rank** for established site reputation calibration (`0–100` Trust & Risk Scores).
-  - **Live TLS/SSL Certificate Audit** (CA trust, issuer, expiry days) & **DNS / SPF / DMARC** inspection.
-  - **Redirect Unshortener & Download Guard** (traces multi-hop `301`/`302` redirects and blocks `.apk`/`.exe` payloads).
-  - **Brand Impersonation & Typosquatting Engine** (Levenshtein + homoglyph detection against PayPal, Google, Microsoft, Apple, SBI, HDFC, ICICI, Paytm, PhonePe, Binance, GitHub, etc.) + **UPI PSP Validator**.
+  - **Authoritative IANA RDAP Lookup** (`1,200+` TLDs) for exact domain age & registrar verification.
+  - **Tranco Global Top-1M Domain Rank** + **Neutral 50/100 Baseline Calibration** (`0–100` Trust & Risk Scores so unverified/suspicious domains never falsely score `100/100`).
+  - **Live TLS/SSL Certificate Audit**, **DNS / SPF / DMARC**, **Live HTML Content Inspection** (credential/OTP/seed forms & obfuscated JS), and **Redirect Unshortener**.
+  - **Brand Impersonation & Typosquatting Engine** (Levenshtein + homoglyph detection) + **UPI PSP Validator**.
   - **Optional External APIs:** Plug in your own VirusTotal v3 (70+ AV engines) or Google Safe Browsing key in the browser session UI.
 - **Business QR Registration & Generator:**
   - Businesses register official URL, payment (UPI/wallet), or document QR payloads onto the blockchain.

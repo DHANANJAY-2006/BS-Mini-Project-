@@ -112,13 +112,6 @@ class QRBlockchain {
         category: 'url',
         wallet: '0x28C6c06298d514Db089934071355E5743bf21d60',
       },
-      {
-        type: 'REPORT_QR',
-        payloadHash: sha256('http://198.51.100.42/free-kyc-update?ref=urgent'),
-        payloadPreview: 'http://198.51.100.42/free-kyc-update?ref=urgent',
-        reason: 'Suspected KYC phishing site served over raw IP and HTTP',
-        reporter: 'Security Scanner Node',
-      },
     ];
 
     for (const tx of seedEntries) {

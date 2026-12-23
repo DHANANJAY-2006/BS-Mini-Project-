@@ -265,7 +265,10 @@ async function loadStats() {
     document.getElementById('statRevoked').textContent = stats.revokedCount;
     document.getElementById('statBlocks').textContent = stats.totalBlocks;
     document.getElementById('statBusinesses').textContent = stats.businessCount;
-    const feedTotal = (stats.threatIntel?.openPhishCount || 0) + (stats.threatIntel?.phishArmyCount || 0);
+    const feedTotal =
+      (stats.threatIntel?.openPhishCount || 0) +
+      (stats.threatIntel?.phishArmyCount || 0) +
+      (stats.threatIntel?.certPlCount || 0);
     document.getElementById('statMeta').textContent =
       feedTotal > 0
         ? `${feedTotal.toLocaleString()} live threats synced`
@@ -608,7 +611,7 @@ if (livePhishBtn) {
       const data = await api('/api/intel/live-phish');
       const sample = data.samples?.[0];
       if (!sample) {
-        showToast('No live OpenPhish sample currently available.');
+        showToast(data.note || 'No live OpenPhish sample currently available.');
         return;
       }
       document.getElementById('payloadInput').value = sample;

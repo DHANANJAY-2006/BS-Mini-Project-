@@ -2,15 +2,14 @@ const dns = require('dns').promises;
 const tls = require('tls');
 const { URL } = require('url');
 
-// ─── Constants & Threat Reference Sets ────────────────────────────────────────
+// ─── Reference Intelligence Sets ──────────────────────────────────────────────
 const SHORTENERS = new Set([
   'bit.ly', 'tinyurl.com', 't.co', 'rb.gy', 'is.gd', 'cutt.ly',
   'shorturl.at', 'tiny.cc', 'ow.ly', 'goo.gl', 'buff.ly', 'rebrand.ly',
   'short.io', 'clck.ru', 's.id', 'v.gd', 'lnkd.in', 'trib.al',
 ]);
 
-// Multi-tenant cloud/code platforms where user-hosted subpaths or subdomains can be abused
-// without making the root platform domain itself malicious.
+// Multi-tenant platforms where user-hosted pages can be abused without indicting the root platform
 const MULTI_TENANT_PLATFORMS = new Set([
   'github.com', 'github.io', 'githubusercontent.com', 'gitlab.com',
   'amazonaws.com', 's3.amazonaws.com', 'cloudfront.net', 'azurewebsites.net',
@@ -18,22 +17,23 @@ const MULTI_TENANT_PLATFORMS = new Set([
   'web.app', 'blogspot.com', 'wordpress.com', 'wixsite.com', 'weebly.com',
   'sites.google.com', 'drive.google.com', 'docs.google.com', 'storage.googleapis.com',
   'workers.dev', 'glitch.me', 'replit.app', 'sharepoint.com', 'notion.site',
+  'godaddysites.com', 'webflow.io', 'carrd.co', 'duckdns.org',
 ]);
 
 const SUSPICIOUS_TLDS = new Set([
   'tk', 'ml', 'ga', 'cf', 'gq', 'zip', 'mov', 'top', 'xyz', 'click',
-  'work', 'date', 'loan', 'men', 'stream', 'download', 'racing', 'icu', 'cfd', 'sbs',
+  'work', 'date', 'loan', 'men', 'stream', 'download', 'racing', 'icu', 'cfd', 'sbs', 'surf',
 ]);
 
 const DANGEROUS_EXTENSIONS = ['.apk', '.exe', '.msi', '.bat', '.cmd', '.scr', '.ps1', '.vbs', '.dmg', '.jar'];
 
 const PHISHING_KEYWORDS = [
-  'kyc', 'urgent', 'verify-account', 'verify-now', 'free-gift', 'claim-reward',
-  'suspended', 'password-reset', 'login-now', 'webscr', 'signin', 'secure-update',
-  'account-locked', 'refund', 'lottery', 'otp', 'winner', 'wallet-connect', 'airdrop-claim',
+  'kyc', 'urgent', 'verify', 'verify-account', 'free-gift', 'claim-reward',
+  'suspended', 'password', 'login', 'signin', 'webscr', 'secure-update',
+  'account-locked', 'refund', 'lottery', 'otp', 'winner', 'wallet-connect',
+  'airdrop', 'phish', 'malware', 'steal', 'scam', 'hack', 'seed-phrase', 'billing-update',
 ];
 
-// High-value brands & payment networks targeted by quishing
 const PROTECTED_BRANDS = [
   { brand: 'PayPal', domains: ['paypal.com', 'paypal.me'], keywords: ['paypal', 'paypa1', 'paypai'] },
   { brand: 'Google', domains: ['google.com', 'google.co.in', 'accounts.google.com', 'pay.google.com'], keywords: ['google', 'g00gle', 'googie'] },
@@ -57,7 +57,6 @@ const PROTECTED_BRANDS = [
   { brand: 'Stripe', domains: ['stripe.com'], keywords: ['stripe'] },
 ];
 
-// Official Indian UPI PSP handles
 const KNOWN_UPI_HANDLES = new Set([
   'okicici', 'okaxis', 'oksbi', 'okhdfcbank', 'ybl', 'ibl', 'axl',
   'paytm', 'ptyes', 'ptaxis', 'ptsbi', 'pthdfc', 'apl', 'yapl', 'rapl',
@@ -66,7 +65,7 @@ const KNOWN_UPI_HANDLES = new Set([
   'fam', 'jupiteraxis', 'slice', 'cred', 'naviaxis', 'freecharge', 'airtel', 'jio',
 ]);
 
-// ─── Cached Public Threat Feeds & RDAP Bootstrap ──────────────────────────────
+// ─── Cached Live Threat Intelligence Feeds ────────────────────────────────────
 const feedCache = {
   openPhishUrls: new Set(),
   openPhishHosts: new Set(),
@@ -76,15 +75,18 @@ const feedCache = {
   phishArmyDomains: new Set(),
   phishArmyUpdatedAt: 0,
 
+  certPlDomains: new Set(),
+  certPlUpdatedAt: 0,
+
   rdapTldMap: new Map(),
   rdapBootstrapUpdatedAt: 0,
 
   refreshPromise: null,
 };
 
-const FEED_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const FEED_TTL_MS = 30 * 60 * 1000;
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 4500) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -92,7 +94,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
       ...options,
       signal: ctrl.signal,
       headers: {
-        'User-Agent': 'QRShield-ThreatIntel/2.0',
+        'User-Agent': 'QRShield-ThreatIntel/2.1',
         ...(options.headers || {}),
       },
     });
@@ -107,6 +109,7 @@ async function refreshThreatFeeds(force = false) {
     force ||
     now - feedCache.openPhishUpdatedAt > FEED_TTL_MS ||
     now - feedCache.phishArmyUpdatedAt > FEED_TTL_MS ||
+    now - feedCache.certPlUpdatedAt > FEED_TTL_MS ||
     now - feedCache.rdapBootstrapUpdatedAt > 24 * 60 * 60 * 1000;
 
   if (!stale) return;
@@ -115,7 +118,6 @@ async function refreshThreatFeeds(force = false) {
   feedCache.refreshPromise = (async () => {
     const tasks = [];
 
-    // 1. OpenPhish Live Feed
     if (force || now - feedCache.openPhishUpdatedAt > FEED_TTL_MS) {
       tasks.push(
         fetchWithTimeout('https://openphish.com/feed.txt', {}, 6000)
@@ -130,9 +132,7 @@ async function refreshThreatFeeds(force = false) {
               if (!u || u.startsWith('#')) continue;
               urls.add(u.toLowerCase());
               if (samples.length < 25) samples.push(u);
-              try {
-                hosts.add(new URL(u).hostname.toLowerCase());
-              } catch {}
+              try { hosts.add(new URL(u).hostname.toLowerCase()); } catch {}
             }
             if (urls.size > 0) {
               feedCache.openPhishUrls = urls;
@@ -145,7 +145,6 @@ async function refreshThreatFeeds(force = false) {
       );
     }
 
-    // 2. Phishing Army Blocklist (~150k+ domains)
     if (force || now - feedCache.phishArmyUpdatedAt > FEED_TTL_MS) {
       tasks.push(
         fetchWithTimeout('https://phishing.army/download/phishing_army_blocklist.txt', {}, 8000)
@@ -167,7 +166,27 @@ async function refreshThreatFeeds(force = false) {
       );
     }
 
-    // 3. IANA RDAP Bootstrap
+    if (force || now - feedCache.certPlUpdatedAt > FEED_TTL_MS) {
+      tasks.push(
+        fetchWithTimeout('https://hole.cert.pl/domains/v2/domains.txt', {}, 8000)
+          .then(async (r) => {
+            if (!r.ok) return;
+            const text = await r.text();
+            const domains = new Set();
+            for (const line of text.split(/\r?\n/)) {
+              const d = line.trim().toLowerCase();
+              if (!d || d.startsWith('#')) continue;
+              domains.add(d);
+            }
+            if (domains.size > 0) {
+              feedCache.certPlDomains = domains;
+              feedCache.certPlUpdatedAt = Date.now();
+            }
+          })
+          .catch(() => {})
+      );
+    }
+
     if (force || now - feedCache.rdapBootstrapUpdatedAt > 24 * 60 * 60 * 1000) {
       tasks.push(
         fetchWithTimeout('https://data.iana.org/rdap/dns.json', {}, 6000)
@@ -200,7 +219,6 @@ async function refreshThreatFeeds(force = false) {
   return feedCache.refreshPromise;
 }
 
-// Warm threat intelligence feeds on module load (non-blocking)
 refreshThreatFeeds().catch(() => {});
 
 // ─── Domain & Similarity Helpers ──────────────────────────────────────────────
@@ -209,7 +227,6 @@ function getApexDomain(hostname) {
   if (!host || /^(\d{1,3}\.){3}\d{1,3}$/.test(host)) return host;
   const parts = host.split('.');
   if (parts.length <= 2) return host;
-  // Handle common 2-part ccTLDs like .co.in, .org.in, .co.uk, .com.au
   const secondLevelCc = new Set(['co', 'org', 'gov', 'ac', 'net', 'edu', 'com']);
   if (parts[parts.length - 1].length === 2 && secondLevelCc.has(parts[parts.length - 2]) && parts.length >= 3) {
     return parts.slice(-3).join('.');
@@ -245,7 +262,7 @@ function levenshtein(a, b) {
   return dp[m][n];
 }
 
-function detectBrandImpersonation(hostname, fullUrl) {
+function detectBrandImpersonation(hostname) {
   const host = String(hostname || '').toLowerCase();
   const apex = getApexDomain(host);
   const normHost = normalizeHomoglyphs(host);
@@ -256,16 +273,12 @@ function detectBrandImpersonation(hostname, fullUrl) {
     if (isOfficial) {
       return { matchedOfficialBrand: entry.brand, impersonatedBrand: null, findings: [] };
     }
-
-    // 1. Check brand keyword embedded inside spoofed domain/subdomain
     for (const kw of entry.keywords) {
       if (host.includes(kw) || normHost.includes(kw)) {
         findings.push(`Domain "${host}" mimics protected brand "${entry.brand}" (non-official domain).`);
         return { matchedOfficialBrand: null, impersonatedBrand: entry.brand, findings };
       }
     }
-
-    // 2. Check edit distance against official apex label (e.g., paypai.com vs paypal.com)
     const hostLabel = apex.split('.')[0];
     const normLabel = normalizeHomoglyphs(hostLabel);
     for (const d of entry.domains) {
@@ -273,7 +286,7 @@ function detectBrandImpersonation(hostname, fullUrl) {
       if (officialLabel.length >= 5 && hostLabel.length >= 5) {
         const dist = Math.min(levenshtein(hostLabel, officialLabel), levenshtein(normLabel, officialLabel));
         if (dist > 0 && dist <= 1) {
-          findings.push(`Domain "${apex}" is 1 character away from official ${entry.brand} domain "${d}" (typosquatting).`);
+          findings.push(`Domain "${apex}" is 1 edit away from official ${entry.brand} domain "${d}" (typosquatting).`);
           return { matchedOfficialBrand: null, impersonatedBrand: entry.brand, findings };
         }
       }
@@ -283,14 +296,66 @@ function detectBrandImpersonation(hostname, fullUrl) {
   return { matchedOfficialBrand: null, impersonatedBrand: null, findings };
 }
 
+// ─── HTML Content Safety Scanner (Static Read, No Script Execution) ───────────
+function analyzeHtmlSnippet(html, finalHost, officialBrand) {
+  if (!html) return { scanned: false, findings: [], penalty: 0, title: null };
+  const findings = [];
+  let penalty = 0;
+
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim().slice(0, 100) : null;
+  const lower = html.toLowerCase();
+
+  const hasPasswordInput = /<input[^>]+type\s*=\s*["']?password["']?/i.test(html);
+  const hasSensitiveInput = /<input[^>]+name\s*=\s*["']?(otp|cvv|cardnumber|cc_num|seed|mnemonic|passphrase|pin)["']?/i.test(html);
+  const hasExternalForm = (() => {
+    const formMatch = html.match(/<form[^>]+action\s*=\s*["'](https?:\/\/[^"']+)["']/i);
+    if (!formMatch) return null;
+    try {
+      const actionHost = new URL(formMatch[1]).hostname.toLowerCase();
+      return getApexDomain(actionHost) !== getApexDomain(finalHost) ? actionHost : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  if (hasExternalForm) {
+    penalty += 45;
+    findings.push(`HTML form posts data externally to different domain (${hasExternalForm}).`);
+  }
+  if (hasSensitiveInput) {
+    penalty += 35;
+    findings.push('Webpage requests sensitive OTP, CVV, card, or wallet seed-phrase input.');
+  }
+  if (hasPasswordInput && !officialBrand) {
+    // Password forms are normal on legitimate sites, so only minor flag unless paired with brand mismatch
+    if (title) {
+      for (const entry of PROTECTED_BRANDS) {
+        if (entry.keywords.some((kw) => title.toLowerCase().includes(kw))) {
+          penalty += 55;
+          findings.push(`Page title "${title}" impersonates ${entry.brand} login on non-official domain (${finalHost}).`);
+          break;
+        }
+      }
+    }
+  }
+  if (lower.includes('eval(atob(') || lower.includes('document.write(unescape(')) {
+    penalty += 30;
+    findings.push('Page contains obfuscated JavaScript (eval/atob/unescape).');
+  }
+
+  return { scanned: true, findings, penalty, title, hasPasswordInput };
+}
+
 // ─── Individual Forensic Probes ───────────────────────────────────────────────
-async function traceRedirects(startUrl) {
+async function traceRedirectsAndHtml(startUrl) {
   const hops = [startUrl];
   let currentUrl = startUrl;
   let finalStatus = null;
   let securityHeaders = {};
   let contentType = '';
   let reachable = false;
+  let htmlSnippet = '';
 
   for (let i = 0; i < 6; i++) {
     try {
@@ -303,12 +368,9 @@ async function traceRedirects(startUrl) {
         csp: Boolean(res.headers.get('content-security-policy')),
         xfo: Boolean(res.headers.get('x-frame-options')),
       };
-      // Drain/abort body immediately so we never buffer large downloads
-      if (res.body && typeof res.body.cancel === 'function') {
-        res.body.cancel().catch(() => {});
-      }
 
       if (res.status >= 300 && res.status < 400) {
+        if (res.body && typeof res.body.cancel === 'function') res.body.cancel().catch(() => {});
         const loc = res.headers.get('location');
         if (!loc) break;
         const resolved = new URL(loc, currentUrl).toString();
@@ -316,6 +378,22 @@ async function traceRedirects(startUrl) {
         hops.push(resolved);
         currentUrl = resolved;
         continue;
+      }
+
+      if (contentType.toLowerCase().includes('text/html') && res.body) {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let total = 0;
+        while (total < 65536) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          total += value.byteLength;
+        }
+        reader.cancel().catch(() => {});
+        htmlSnippet = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+      } else if (res.body && typeof res.body.cancel === 'function') {
+        res.body.cancel().catch(() => {});
       }
       break;
     } catch (err) {
@@ -327,6 +405,7 @@ async function traceRedirects(startUrl) {
         finalStatus,
         contentType,
         securityHeaders,
+        htmlSnippet,
         error: err.name === 'AbortError' ? 'Connection timed out' : err.message,
       };
     }
@@ -340,8 +419,29 @@ async function traceRedirects(startUrl) {
     finalStatus,
     contentType,
     securityHeaders,
+    htmlSnippet,
     error: null,
   };
+}
+
+async function checkCloudflareSecurityDns(hostname) {
+  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) {
+    return { checked: false, blocked: false };
+  }
+  try {
+    const res = await fetchWithTimeout(
+      `https://security.cloudflare-dns.com/dns-query?name=${encodeURIComponent(hostname)}&type=A`,
+      { headers: { Accept: 'application/dns-json' } },
+      3500
+    );
+    if (!res.ok) return { checked: false, blocked: false };
+    const data = await res.json();
+    const blocked =
+      Array.isArray(data.Answer) && data.Answer.some((a) => a.data === '0.0.0.0');
+    return { checked: true, blocked };
+  } catch {
+    return { checked: false, blocked: false };
+  }
 }
 
 async function checkDns(hostname) {
@@ -426,25 +526,23 @@ async function checkTls(hostname, port = 443) {
 
 async function checkRdap(hostname) {
   if (/^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) {
-    return { available: false, reason: 'Raw IP address has no RDAP domain registration' };
+    return { available: false, reason: 'Raw IP address has no RDAP registration' };
   }
   const apex = getApexDomain(hostname);
   const tld = apex.split('.').pop().toLowerCase();
   await refreshThreatFeeds();
 
   const base = feedCache.rdapTldMap.get(tld);
-  if (!base) return { available: false, domain: apex, reason: `No RDAP endpoint for .${tld}` };
+  if (!base) return { available: false, domain: apex, reason: `No RDAP server for .${tld}` };
 
   try {
     const res = await fetchWithTimeout(`${base}domain/${encodeURIComponent(apex)}`, { headers: { Accept: 'application/rdap+json, application/json' } }, 4000);
-    if (!res.ok) return { available: false, domain: apex, reason: `RDAP returned HTTP ${res.status}` };
+    if (!res.ok) return { available: false, domain: apex, reason: `Unregistered or RDAP HTTP ${res.status}` };
     const data = await res.json();
 
     let registeredAt = null;
-    let lastChangedAt = null;
     for (const ev of data.events || []) {
       if (ev.eventAction === 'registration') registeredAt = ev.eventDate;
-      if (ev.eventAction === 'last changed') lastChangedAt = ev.eventDate;
     }
 
     let registrar = null;
@@ -457,15 +555,7 @@ async function checkRdap(hostname) {
     }
 
     const ageDays = registeredAt ? Math.floor((Date.now() - Date.parse(registeredAt)) / 86400000) : null;
-    return {
-      available: true,
-      domain: apex,
-      registeredAt,
-      lastChangedAt,
-      ageDays,
-      registrar,
-      dnssec: Boolean(data.secureDNS?.delegationSigned),
-    };
+    return { available: true, domain: apex, registeredAt, ageDays, registrar, dnssec: Boolean(data.secureDNS?.delegationSigned) };
   } catch (err) {
     return { available: false, domain: apex, reason: err.message };
   }
@@ -489,7 +579,6 @@ async function checkPhishStats(targetUrl, hostname) {
   try {
     const apex = getApexDomain(hostname);
     const isMultiTenant = MULTI_TENANT_PLATFORMS.has(apex);
-    // For shared platforms (github.com, amazonaws.com, vercel.app, etc.), match the EXACT URL or exact subdomain, never the shared apex!
     const searchTerm = isMultiTenant ? targetUrl.replace(/^https?:\/\//i, '').slice(0, 120) : hostname;
     const query = `https://phishstats.info:2096/api/phishing?_where=(url,like,~${encodeURIComponent(searchTerm)}~)&_sort=-id&_size=5`;
     const res = await fetchWithTimeout(query, {}, 3800);
@@ -504,7 +593,6 @@ async function checkPhishStats(targetUrl, hostname) {
         const rh = new URL(r.url).hostname.toLowerCase();
         if (ru === normTarget) return true;
         if (isMultiTenant) {
-          // On multi-tenant platforms, require same non-root subdomain OR exact path prefix match
           const isRootHost = rh === apex || rh === `www.${apex}`;
           return !isRootHost && rh === hostname.toLowerCase();
         }
@@ -515,7 +603,7 @@ async function checkPhishStats(targetUrl, hostname) {
     });
 
     return matchedRow
-      ? { checked: true, matched: true, count: rows.length, score: matchedRow.score || 5, title: matchedRow.title || '' }
+      ? { checked: true, matched: true, count: rows.length, score: matchedRow.score || 5 }
       : { checked: true, matched: false, count: 0 };
   } catch {
     return { checked: false, matched: false, count: 0 };
@@ -531,15 +619,7 @@ async function checkUrlScan(hostname) {
     const data = await res.json();
     const results = Array.isArray(data.results) ? data.results : [];
     const maliciousHits = results.filter((r) => r.verdicts?.overall?.malicious === true).length;
-    const sample = results[0];
-    return {
-      checked: true,
-      totalScans: data.total || results.length,
-      maliciousHits,
-      malicious: maliciousHits > 0,
-      country: sample?.page?.country || null,
-      asnName: sample?.page?.asnname || null,
-    };
+    return { checked: true, totalScans: data.total || results.length, maliciousHits, malicious: maliciousHits > 0 };
   } catch {
     return { checked: false, malicious: false, totalScans: 0 };
   }
@@ -549,28 +629,13 @@ async function checkVirusTotal(targetUrl, apiKey) {
   if (!apiKey) return { configured: false };
   try {
     const urlId = Buffer.from(targetUrl).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const res = await fetchWithTimeout(
-      `https://www.virustotal.com/api/v3/urls/${urlId}`,
-      { headers: { 'x-apikey': apiKey } },
-      4500
-    );
-    if (res.status === 404) {
-      return { configured: true, found: false, malicious: 0, suspicious: 0, harmless: 0, total: 0 };
-    }
+    const res = await fetchWithTimeout(`https://www.virustotal.com/api/v3/urls/${urlId}`, { headers: { 'x-apikey': apiKey } }, 4500);
+    if (res.status === 404) return { configured: true, found: false, malicious: 0, suspicious: 0, harmless: 0, total: 0 };
     if (!res.ok) return { configured: true, error: `VirusTotal HTTP ${res.status}` };
     const json = await res.json();
     const stats = json.data?.attributes?.last_analysis_stats || {};
     const total = (stats.malicious || 0) + (stats.suspicious || 0) + (stats.harmless || 0) + (stats.undetected || 0);
-    return {
-      configured: true,
-      found: true,
-      malicious: stats.malicious || 0,
-      suspicious: stats.suspicious || 0,
-      harmless: stats.harmless || 0,
-      undetected: stats.undetected || 0,
-      total,
-      reputation: json.data?.attributes?.reputation ?? null,
-    };
+    return { configured: true, found: true, malicious: stats.malicious || 0, suspicious: stats.suspicious || 0, harmless: stats.harmless || 0, total };
   } catch (err) {
     return { configured: true, error: err.message };
   }
@@ -585,7 +650,7 @@ async function checkGoogleSafeBrowsing(targetUrl, apiKey) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          client: { clientId: 'qrshield', clientVersion: '2.0.0' },
+          client: { clientId: 'qrshield', clientVersion: '2.1.0' },
           threatInfo: {
             threatTypes: ['MALWARE', 'SOCIAL_ENGINEERING', 'UNWANTED_SOFTWARE', 'POTENTIALLY_HARMFUL_APPLICATION'],
             platformTypes: ['ANY_PLATFORM'],
@@ -599,65 +664,49 @@ async function checkGoogleSafeBrowsing(targetUrl, apiKey) {
     if (!res.ok) return { configured: true, error: `Safe Browsing HTTP ${res.status}` };
     const json = await res.json();
     const matches = Array.isArray(json.matches) ? json.matches : [];
-    return {
-      configured: true,
-      flagged: matches.length > 0,
-      threatTypes: matches.map((m) => m.threatType),
-    };
+    return { configured: true, flagged: matches.length > 0, threatTypes: matches.map((m) => m.threatType) };
   } catch (err) {
     return { configured: true, error: err.message };
   }
 }
 
-// ─── Main Deep Inspection Entrypoint ──────────────────────────────────────────
+// ─── Main Deep Inspection Pipeline (Neutral 50/100 Baseline) ─────────────────
 async function inspectPayloadDeep(rawPayload, options = {}) {
   const payload = String(rawPayload || '').trim();
   if (!payload) {
-    return {
-      type: 'empty',
-      riskScore: 0,
-      trustScore: 50,
-      riskLevel: 'UNKNOWN',
-      warnings: ['Empty payload'],
-      positives: [],
-      engines: [],
-      telemetry: {},
-    };
+    return { type: 'empty', riskScore: 50, trustScore: 50, riskLevel: 'MEDIUM', warnings: ['Empty payload'], positives: [], engines: [], telemetry: {} };
   }
 
-  // 1. UPI Payment URI Deep Inspection
   if (payload.toLowerCase().startsWith('upi://')) {
     return inspectUpiPayload(payload);
   }
 
-  // 2. Plain Text Inspection (non-URL)
   if (!/^https?:\/\//i.test(payload)) {
     const warnings = [];
-    let riskScore = 0;
+    let trust = 55;
     if (/(https?:\/\/|www\.|\.[a-z]{2,}\/)/i.test(payload)) {
-      riskScore += 15;
+      trust -= 20;
       warnings.push('Plain text contains an embedded web reference without a verified scheme.');
     }
     if (PHISHING_KEYWORDS.some((kw) => payload.toLowerCase().includes(kw))) {
-      riskScore += 20;
+      trust -= 25;
       warnings.push('Contains social-engineering / urgency keywords.');
     }
+    trust = Math.max(0, Math.min(100, trust));
+    const riskScore = 100 - trust;
     const riskLevel = riskScore >= 50 ? 'HIGH' : riskScore >= 25 ? 'MEDIUM' : 'LOW';
     return {
       type: 'text',
       riskScore,
-      trustScore: Math.max(0, 100 - riskScore),
+      trustScore: trust,
       riskLevel,
       warnings,
-      positives: riskScore === 0 ? ['Plain text payload (no executable link or payment URI)'] : [],
-      engines: [
-        { engine: 'Payload Classifier', category: 'Structure', status: 'INFO', detail: 'Non-URI plain text payload' },
-      ],
+      positives: trust >= 55 ? ['Non-executable plain text payload'] : [],
+      engines: [{ engine: 'Payload Classifier', category: 'Structure', status: 'INFO', detail: 'Non-URI plain text payload' }],
       telemetry: {},
     };
   }
 
-  // 3. Full Real-Time Web / URL Forensic Pipeline
   await refreshThreatFeeds();
 
   let parsedInitial;
@@ -666,8 +715,8 @@ async function inspectPayloadDeep(rawPayload, options = {}) {
   } catch {
     return {
       type: 'url',
-      riskScore: 65,
-      trustScore: 35,
+      riskScore: 80,
+      trustScore: 20,
       riskLevel: 'HIGH',
       warnings: ['Malformed URL syntax — cannot be parsed safely.'],
       positives: [],
@@ -679,23 +728,21 @@ async function inspectPayloadDeep(rawPayload, options = {}) {
   const initialHost = parsedInitial.hostname.toLowerCase();
   const isShortener = SHORTENERS.has(initialHost);
 
-  // Step A: Trace redirects first so we also inspect the true final destination!
-  const redirects = await traceRedirects(payload);
+  // Trace redirects & inspect HTML snippet
+  const redirects = await traceRedirectsAndHtml(payload);
   const effectiveUrl = redirects.finalUrl || payload;
   let parsedFinal = parsedInitial;
-  try {
-    parsedFinal = new URL(effectiveUrl);
-  } catch {}
+  try { parsedFinal = new URL(effectiveUrl); } catch {}
 
   const finalHost = parsedFinal.hostname.toLowerCase();
   const apexDomain = getApexDomain(finalHost);
   const tld = apexDomain.split('.').pop().toLowerCase();
 
-  // Step B: Run all real-time intelligence probes in parallel
   const vtKey = options.vtApiKey || process.env.VIRUSTOTAL_API_KEY || '';
   const gsbKey = options.gsbApiKey || process.env.GOOGLE_SAFE_BROWSING_KEY || '';
 
-  const [dnsInfo, tlsInfo, rdapInfo, trancoInfo, phishStats, urlScan, vtInfo, gsbInfo] = await Promise.all([
+  const [cfSecDns, dnsInfo, tlsInfo, rdapInfo, trancoInfo, phishStats, urlScan, vtInfo, gsbInfo] = await Promise.all([
+    checkCloudflareSecurityDns(finalHost),
     checkDns(finalHost),
     parsedFinal.protocol === 'https:'
       ? checkTls(finalHost, parsedFinal.port || 443)
@@ -708,7 +755,6 @@ async function inspectPayloadDeep(rawPayload, options = {}) {
     checkGoogleSafeBrowsing(effectiveUrl, gsbKey),
   ]);
 
-  // Step C: Check cached real-time feeds (OpenPhish + Phishing Army)
   const isMultiTenantFinal = MULTI_TENANT_PLATFORMS.has(apexDomain);
   const isMultiTenantInitial = MULTI_TENANT_PLATFORMS.has(getApexDomain(initialHost));
 
@@ -719,216 +765,235 @@ async function inspectPayloadDeep(rawPayload, options = {}) {
     (!isMultiTenantFinal && feedCache.openPhishHosts.has(finalHost)) ||
     (isMultiTenantFinal && finalHost !== apexDomain && feedCache.openPhishHosts.has(finalHost));
 
+  const certPlHit =
+    feedCache.certPlDomains.has(initialHost) ||
+    feedCache.certPlDomains.has(finalHost) ||
+    (!isMultiTenantFinal && feedCache.certPlDomains.has(apexDomain)) ||
+    (!isMultiTenantInitial && feedCache.certPlDomains.has(getApexDomain(initialHost)));
+
   const phishArmyHit =
     feedCache.phishArmyDomains.has(initialHost) ||
     feedCache.phishArmyDomains.has(finalHost) ||
     (!isMultiTenantFinal && feedCache.phishArmyDomains.has(apexDomain)) ||
     (!isMultiTenantInitial && feedCache.phishArmyDomains.has(getApexDomain(initialHost)));
 
-  // For multi-tenant URLScan results, don't penalize the shared root domain itself (e.g. github.com)
   if (isMultiTenantFinal && (finalHost === apexDomain || finalHost === `www.${apexDomain}`)) {
     urlScan.malicious = false;
     urlScan.maliciousHits = 0;
   }
 
-  const brandCheck = detectBrandImpersonation(finalHost, effectiveUrl);
+  const brandCheck = detectBrandImpersonation(finalHost);
+  const htmlCheck = analyzeHtmlSnippet(redirects.htmlSnippet, finalHost, brandCheck.matchedOfficialBrand);
 
-  // Step D: Aggregate calibrated Risk Score (0-100) & Trust Score (0-100)
+  // ─── Neutral 50/100 Baseline Scoring ────────────────────────────────────────
+  let trust = 50;
   const warnings = [];
   const positives = [];
   const engines = [];
-  let riskScore = 0;
+  let threatFeedHits = 0;
 
-  // --- Engine 1: OpenPhish Live Feed ---
+  // 1. Cloudflare Security DNS (1.1.1.2)
+  if (cfSecDns.blocked) {
+    trust -= 75;
+    threatFeedHits += 1;
+    warnings.push(`Blocked by Cloudflare Security DNS (malware/phishing threat feed).`);
+    engines.push({ engine: 'Cloudflare Security DNS', category: 'Threat Intel', status: 'MALICIOUS', detail: 'Blocked (0.0.0.0 sinkhole)' });
+  } else {
+    engines.push({ engine: 'Cloudflare Security DNS', category: 'Threat Intel', status: cfSecDns.checked ? 'CLEAN' : 'INFO', detail: cfSecDns.checked ? 'Not blocked by 1.1.1.2' : 'Check unavailable' });
+  }
+
+  // 2. OpenPhish Live Feed
   if (openPhishHit) {
-    riskScore += 90;
+    trust -= 80;
+    threatFeedHits += 1;
     warnings.push('Active phishing match found in OpenPhish live threat feed.');
     engines.push({ engine: 'OpenPhish Live Feed', category: 'Threat Intel', status: 'MALICIOUS', detail: 'Active phishing URL/host match' });
   } else {
-    engines.push({
-      engine: 'OpenPhish Live Feed',
-      category: 'Threat Intel',
-      status: 'CLEAN',
-      detail: feedCache.openPhishUrls.size ? `Clean (${feedCache.openPhishUrls.size} active threats checked)` : 'Clean',
-    });
+    engines.push({ engine: 'OpenPhish Live Feed', category: 'Threat Intel', status: 'CLEAN', detail: feedCache.openPhishUrls.size ? `Clean (${feedCache.openPhishUrls.size} active URLs)` : 'Clean' });
   }
 
-  // --- Engine 2: Phishing Army Domain Blocklist ---
+  // 3. CERT Polska Phishing List
+  if (certPlHit) {
+    trust -= 80;
+    threatFeedHits += 1;
+    warnings.push(`Domain "${finalHost}" is listed on CERT Polska (CSIRT) verified phishing blocklist.`);
+    engines.push({ engine: 'CERT Polska Blocklist', category: 'Threat Intel', status: 'MALICIOUS', detail: `CSIRT phishing match (${finalHost})` });
+  } else {
+    engines.push({ engine: 'CERT Polska Blocklist', category: 'Threat Intel', status: 'CLEAN', detail: feedCache.certPlDomains.size ? `Clean (${feedCache.certPlDomains.size.toLocaleString()} domains)` : 'Clean' });
+  }
+
+  // 4. Phishing Army Blocklist
   if (phishArmyHit) {
-    riskScore += 85;
+    trust -= 75;
+    threatFeedHits += 1;
     warnings.push(`Host/domain "${finalHost}" is listed on the Phishing Army aggregated blocklist.`);
     engines.push({ engine: 'Phishing Army Blocklist', category: 'Threat Intel', status: 'MALICIOUS', detail: `Blocklisted (${finalHost})` });
   } else {
-    engines.push({
-      engine: 'Phishing Army Blocklist',
-      category: 'Threat Intel',
-      status: 'CLEAN',
-      detail: feedCache.phishArmyDomains.size ? `Clean (${feedCache.phishArmyDomains.size.toLocaleString()} domains checked)` : 'Clean',
-    });
+    engines.push({ engine: 'Phishing Army Blocklist', category: 'Threat Intel', status: 'CLEAN', detail: feedCache.phishArmyDomains.size ? `Clean (${feedCache.phishArmyDomains.size.toLocaleString()} domains)` : 'Clean' });
   }
 
-  // --- Engine 3: PhishStats API ---
+  // 5. PhishStats API
   if (phishStats.matched) {
-    riskScore += 80;
+    trust -= 75;
+    threatFeedHits += 1;
     warnings.push(`Reported in PhishStats phishing database (severity score ${phishStats.score}).`);
     engines.push({ engine: 'PhishStats Intelligence', category: 'Threat Intel', status: 'MALICIOUS', detail: `Matched phishing record (score ${phishStats.score})` });
   } else {
-    engines.push({
-      engine: 'PhishStats Intelligence',
-      category: 'Threat Intel',
-      status: phishStats.checked ? 'CLEAN' : 'INFO',
-      detail: phishStats.checked ? 'No phishing reports found' : 'Feed unreachable',
-    });
+    engines.push({ engine: 'PhishStats Intelligence', category: 'Threat Intel', status: phishStats.checked ? 'CLEAN' : 'INFO', detail: phishStats.checked ? 'No phishing reports found' : 'Feed unreachable' });
   }
 
-  // --- Engine 4: URLScan.io Public Verdicts ---
+  // 6. URLScan.io Public Verdicts
   if (urlScan.malicious) {
-    riskScore += 75;
+    trust -= 70;
+    threatFeedHits += 1;
     warnings.push(`URLScan.io flagged ${urlScan.maliciousHits} malicious scan verdict(s) on ${apexDomain}.`);
     engines.push({ engine: 'URLScan.io Verdicts', category: 'Threat Intel', status: 'MALICIOUS', detail: `${urlScan.maliciousHits} malicious verdict(s)` });
   } else {
-    engines.push({
-      engine: 'URLScan.io Verdicts',
-      category: 'Threat Intel',
-      status: urlScan.checked ? 'CLEAN' : 'INFO',
-      detail: urlScan.checked
-        ? `${urlScan.totalScans.toLocaleString()} public scan(s), 0 malicious`
-        : 'Public search unavailable',
-    });
+    engines.push({ engine: 'URLScan.io Verdicts', category: 'Threat Intel', status: urlScan.checked ? 'CLEAN' : 'INFO', detail: urlScan.checked ? `${urlScan.totalScans.toLocaleString()} public scan(s), 0 malicious` : 'Search unavailable' });
   }
 
-  // --- Optional Engine: VirusTotal v3 ---
+  // Optional VirusTotal & Safe Browsing
   if (vtInfo.configured) {
     if (vtInfo.error) {
       engines.push({ engine: 'VirusTotal v3', category: 'Multi-AV', status: 'INFO', detail: vtInfo.error });
     } else if (vtInfo.malicious > 0) {
-      riskScore += Math.min(95, 55 + vtInfo.malicious * 10);
-      warnings.push(`VirusTotal: ${vtInfo.malicious}/${vtInfo.total} security vendors flagged this URL as malicious.`);
+      trust -= Math.min(90, 55 + vtInfo.malicious * 10);
+      threatFeedHits += 1;
+      warnings.push(`VirusTotal: ${vtInfo.malicious}/${vtInfo.total} security vendors flagged this URL.`);
       engines.push({ engine: 'VirusTotal v3', category: 'Multi-AV', status: 'MALICIOUS', detail: `${vtInfo.malicious}/${vtInfo.total} engines flagged` });
     } else if (vtInfo.suspicious > 0) {
-      riskScore += 30;
+      trust -= 25;
       warnings.push(`VirusTotal: ${vtInfo.suspicious}/${vtInfo.total} vendors marked this URL suspicious.`);
       engines.push({ engine: 'VirusTotal v3', category: 'Multi-AV', status: 'SUSPICIOUS', detail: `${vtInfo.suspicious}/${vtInfo.total} suspicious` });
     } else {
+      trust += 10;
       positives.push(`VirusTotal: 0/${vtInfo.total} security vendors flagged this URL.`);
       engines.push({ engine: 'VirusTotal v3', category: 'Multi-AV', status: 'CLEAN', detail: `0/${vtInfo.total} detections` });
     }
   }
 
-  // --- Optional Engine: Google Safe Browsing v4 ---
   if (gsbInfo.configured) {
     if (gsbInfo.flagged) {
-      riskScore += 90;
+      trust -= 85;
+      threatFeedHits += 1;
       warnings.push(`Google Safe Browsing flagged threat: ${gsbInfo.threatTypes.join(', ')}.`);
       engines.push({ engine: 'Google Safe Browsing', category: 'Threat Intel', status: 'MALICIOUS', detail: gsbInfo.threatTypes.join(', ') });
     } else if (!gsbInfo.error) {
+      trust += 6;
       positives.push('Clean in Google Safe Browsing.');
       engines.push({ engine: 'Google Safe Browsing', category: 'Threat Intel', status: 'CLEAN', detail: 'No threat matches' });
     }
   }
 
-  // --- Engine 5: Tranco Global Popularity Rank ---
-  if (trancoInfo.ranked) {
-    positives.push(`Globally established domain ranked #${trancoInfo.rank.toLocaleString()} on Tranco Top 1M (${apexDomain}).`);
-    engines.push({ engine: 'Tranco Top-1M Rank', category: 'Reputation', status: 'CLEAN', detail: `Global Rank #${trancoInfo.rank.toLocaleString()}` });
-  } else {
-    engines.push({ engine: 'Tranco Top-1M Rank', category: 'Reputation', status: 'INFO', detail: 'Not in global Top 1M domains' });
+  if (threatFeedHits === 0) {
+    trust += 6;
   }
 
-  // --- Engine 6: RDAP Domain Age & Registrar ---
+  // 7. Tranco Global Rank
+  if (trancoInfo.ranked) {
+    const rankBoost = trancoInfo.rank <= 10000 ? 32 : trancoInfo.rank <= 100000 ? 24 : 15;
+    trust += rankBoost;
+    positives.push(`Established global domain ranked #${trancoInfo.rank.toLocaleString()} on Tranco Top 1M (${apexDomain}).`);
+    engines.push({ engine: 'Tranco Top-1M Rank', category: 'Reputation', status: 'CLEAN', detail: `Global Rank #${trancoInfo.rank.toLocaleString()}` });
+  } else {
+    engines.push({ engine: 'Tranco Top-1M Rank', category: 'Reputation', status: 'INFO', detail: 'Unranked (not in global Top 1M)' });
+  }
+
+  // 8. RDAP Domain Age
   if (rdapInfo.available && rdapInfo.ageDays !== null) {
     const ageYears = (rdapInfo.ageDays / 365).toFixed(1);
     if (rdapInfo.ageDays < 30) {
-      riskScore += 40;
-      warnings.push(`Newly registered domain (${rdapInfo.ageDays} days old) — high-risk phishing indicator.`);
+      trust -= 35;
+      warnings.push(`Newly registered domain (${rdapInfo.ageDays} days old) — common phishing signal.`);
       engines.push({ engine: 'RDAP Domain Age', category: 'Registration', status: 'SUSPICIOUS', detail: `${rdapInfo.ageDays} days old (< 30d)` });
     } else if (rdapInfo.ageDays < 180) {
-      riskScore += 15;
+      trust -= 12;
       warnings.push(`Young domain registration (${rdapInfo.ageDays} days old).`);
       engines.push({ engine: 'RDAP Domain Age', category: 'Registration', status: 'INFO', detail: `${rdapInfo.ageDays} days old` });
     } else {
-      positives.push(`Established domain registered ${ageYears} years ago (${rdapInfo.registrar || 'verified registrar'}).`);
+      trust += rdapInfo.ageDays >= 1825 ? 16 : 9;
+      positives.push(`Domain registered ${ageYears} years ago (${rdapInfo.registrar || 'verified registrar'}).`);
       engines.push({ engine: 'RDAP Domain Age', category: 'Registration', status: 'CLEAN', detail: `${ageYears} years old (${rdapInfo.ageDays}d)` });
     }
   } else {
     engines.push({ engine: 'RDAP Domain Age', category: 'Registration', status: 'INFO', detail: rdapInfo.reason || 'Unavailable' });
   }
 
-  // --- Engine 7: TLS/SSL Certificate ---
+  // 9. TLS / SSL Certificate
   if (parsedFinal.protocol === 'http:') {
-    riskScore += 25;
+    trust -= 24;
     warnings.push('Uses unencrypted HTTP instead of HTTPS.');
     engines.push({ engine: 'TLS / SSL Certificate', category: 'Transport', status: 'SUSPICIOUS', detail: 'No encryption (HTTP)' });
   } else if (tlsInfo.available) {
     if (tlsInfo.expired) {
-      riskScore += 40;
+      trust -= 40;
       warnings.push(`TLS certificate expired (${tlsInfo.validTo}).`);
       engines.push({ engine: 'TLS / SSL Certificate', category: 'Transport', status: 'MALICIOUS', detail: 'Expired SSL certificate' });
     } else if (!tlsInfo.authorized) {
-      riskScore += 35;
+      trust -= 35;
       warnings.push(`Untrusted or self-signed TLS certificate (${tlsInfo.authorizationError || 'CA untrusted'}).`);
       engines.push({ engine: 'TLS / SSL Certificate', category: 'Transport', status: 'SUSPICIOUS', detail: `Untrusted (${tlsInfo.authorizationError || 'invalid'})` });
     } else {
+      trust += 8;
       positives.push(`Valid TLS certificate issued by ${tlsInfo.issuer} (${tlsInfo.daysRemaining}d remaining).`);
       engines.push({ engine: 'TLS / SSL Certificate', category: 'Transport', status: 'CLEAN', detail: `Valid · ${tlsInfo.issuer}` });
     }
   } else {
-    riskScore += 20;
+    trust -= 18;
     warnings.push(`TLS handshake failed: ${tlsInfo.error || 'unreachable'}.`);
     engines.push({ engine: 'TLS / SSL Certificate', category: 'Transport', status: 'SUSPICIOUS', detail: tlsInfo.error || 'Handshake failed' });
   }
 
-  // --- Engine 8: DNS & Email Authentication ---
+  // 10. DNS & Email Auth
   if (dnsInfo.isRawIp) {
-    riskScore += 35;
+    trust -= 35;
     warnings.push('Links directly to a raw IP address instead of a domain name.');
     engines.push({ engine: 'DNS Resolution', category: 'Infrastructure', status: 'SUSPICIOUS', detail: `Raw IP (${finalHost})` });
   } else if (!dnsInfo.resolved) {
-    riskScore += 20;
-    warnings.push(`Domain "${finalHost}" did not resolve in public DNS (NXDOMAIN or unreachable).`);
+    trust -= 35;
+    warnings.push(`Domain "${finalHost}" does not resolve in public DNS (NXDOMAIN or unreachable).`);
     engines.push({ engine: 'DNS Resolution', category: 'Infrastructure', status: 'SUSPICIOUS', detail: 'Unresolvable domain' });
   } else {
     const authTags = [dnsInfo.hasSpf ? 'SPF' : null, dnsInfo.hasDmarc ? 'DMARC' : null].filter(Boolean);
-    positives.push(`DNS resolves cleanly (${dnsInfo.aRecords[0]})${authTags.length ? ` with ${authTags.join(' + ')}` : ''}.`);
-    engines.push({
-      engine: 'DNS Resolution',
-      category: 'Infrastructure',
-      status: 'CLEAN',
-      detail: `${dnsInfo.aRecords[0]}${authTags.length ? ` · ${authTags.join('/')}` : ''}`,
-    });
+    trust += authTags.length === 2 ? 8 : 4;
+    positives.push(`DNS resolves (${dnsInfo.aRecords[0]})${authTags.length ? ` with ${authTags.join(' + ')}` : ''}.`);
+    engines.push({ engine: 'DNS Resolution', category: 'Infrastructure', status: 'CLEAN', detail: `${dnsInfo.aRecords[0]}${authTags.length ? ` · ${authTags.join('/')}` : ''}` });
   }
 
-  // --- Engine 9: Redirect & Download Guard ---
+  // 11. Redirects, Downloads & Live HTML Inspection
   if (isShortener) {
     if (effectiveUrl !== payload) {
       positives.push(`Unshortened redirect resolved to: ${effectiveUrl}`);
-      if (redirects.redirectCount >= 3) {
-        riskScore += 15;
-        warnings.push(`Multi-hop URL shortener chain (${redirects.redirectCount} redirects).`);
-      }
       engines.push({ engine: 'Redirect Unshortener', category: 'Navigation', status: 'INFO', detail: `Resolved ${redirects.redirectCount} hop(s) → ${finalHost}` });
     } else {
-      riskScore += 30;
-      warnings.push(`Uses URL shortener (${initialHost}) whose destination could not be unshortened.`);
+      trust -= 30;
+      warnings.push(`Uses URL shortener (${initialHost}) whose destination could not be resolved.`);
       engines.push({ engine: 'Redirect Unshortener', category: 'Navigation', status: 'SUSPICIOUS', detail: 'Unresolved shortened URL' });
     }
   } else if (redirects.redirectCount > 0) {
     engines.push({ engine: 'Redirect Unshortener', category: 'Navigation', status: 'INFO', detail: `${redirects.redirectCount} redirect(s) → ${finalHost}` });
-  } else {
-    engines.push({ engine: 'Redirect Unshortener', category: 'Navigation', status: 'CLEAN', detail: 'Direct destination (0 redirects)' });
   }
 
-  const lowerPath = parsedFinal.pathname.toLowerCase();
-  const matchedExt = DANGEROUS_EXTENSIONS.find((ext) => lowerPath.endsWith(ext));
+  const matchedExt = DANGEROUS_EXTENSIONS.find((ext) => parsedFinal.pathname.toLowerCase().endsWith(ext));
   if (matchedExt) {
-    riskScore += 45;
-    warnings.push(`Direct executable/installer download detected (${matchedExt}) — common malware QR payload.`);
+    trust -= 50;
+    warnings.push(`Direct executable/installer download detected (${matchedExt}).`);
     engines.push({ engine: 'Payload Download Guard', category: 'Content', status: 'MALICIOUS', detail: `Direct ${matchedExt} file download` });
   }
 
-  // --- Engine 10: Brand Impersonation & Structural Heuristics ---
+  if (htmlCheck.scanned) {
+    if (htmlCheck.penalty > 0) {
+      trust -= htmlCheck.penalty;
+      warnings.push(...htmlCheck.findings);
+      engines.push({ engine: 'Live Page HTML Audit', category: 'Content', status: 'MALICIOUS', detail: htmlCheck.findings[0] });
+    } else {
+      engines.push({ engine: 'Live Page HTML Audit', category: 'Content', status: 'CLEAN', detail: htmlCheck.title ? `Page inspected ("${htmlCheck.title.slice(0, 38)}")` : 'No phishing forms or obfuscation' });
+    }
+  }
+
+  // 12. Brand Impersonation & URL Structure Heuristics
   if (brandCheck.impersonatedBrand) {
-    riskScore += 60;
+    trust -= 55;
     warnings.push(...brandCheck.findings);
     engines.push({ engine: 'Brand Impersonation', category: 'Heuristics', status: 'MALICIOUS', detail: `Spoofs ${brandCheck.impersonatedBrand}` });
   } else if (brandCheck.matchedOfficialBrand) {
@@ -939,40 +1004,39 @@ async function inspectPayloadDeep(rawPayload, options = {}) {
   }
 
   if (finalHost.includes('xn--')) {
-    riskScore += 40;
+    trust -= 40;
     warnings.push('Contains Punycode (IDN homograph/lookalike domain attack).');
   }
   if (effectiveUrl.split('?')[0].includes('@')) {
-    riskScore += 25;
+    trust -= 25;
     warnings.push('Contains "@" symbol in URL authority/path (credential redirect trick).');
   }
   if (!dnsInfo.isRawIp && finalHost.split('.').length - 2 >= 3 && !trancoInfo.ranked) {
-    riskScore += 15;
+    trust -= 15;
     warnings.push('Excessive subdomains on an unranked domain.');
   }
   if (SUSPICIOUS_TLDS.has(tld) && !trancoInfo.ranked) {
-    riskScore += 15;
+    trust -= 15;
     warnings.push(`Uses high-abuse TLD (.${tld}) with no established reputation.`);
   }
   if (!trancoInfo.ranked) {
     const lowerUrl = effectiveUrl.toLowerCase();
-    for (const kw of PHISHING_KEYWORDS) {
-      if (lowerUrl.includes(kw)) {
-        riskScore += 15;
-        warnings.push(`Contains phishing-associated keyword: "${kw}".`);
-        break;
-      }
+    const matchedKws = PHISHING_KEYWORDS.filter((kw) => lowerUrl.includes(kw));
+    if (matchedKws.length > 0) {
+      trust -= Math.min(36, matchedKws.length * 18);
+      warnings.push(`URL contains suspicious keyword(s): ${matchedKws.slice(0, 3).map((k) => `"${k}"`).join(', ')}.`);
     }
   }
 
-  // Reputation credit: if clean on ALL threat feeds + ranked in Tranco Top 50k + valid TLS + old domain, ensure score stays crisp (0-5)
-  const anyThreatHit = openPhishHit || phishArmyHit || phishStats.matched || urlScan.malicious || Boolean(brandCheck.impersonatedBrand) || (vtInfo.malicious > 0) || Boolean(gsbInfo.flagged);
-  if (!anyThreatHit && trancoInfo.ranked && trancoInfo.rank <= 100000 && tlsInfo.authorized && !tlsInfo.expired) {
-    riskScore = Math.min(riskScore, 5);
+  // Hard ceiling when any threat feed or brand spoof triggered
+  if (threatFeedHits > 0 || htmlCheck.penalty >= 45) {
+    trust = Math.min(trust, 15);
+  } else if (brandCheck.impersonatedBrand) {
+    trust = Math.min(trust, 25);
   }
 
-  riskScore = Math.max(0, Math.min(100, riskScore));
-  const trustScore = Math.max(0, 100 - riskScore);
+  const trustScore = Math.max(0, Math.min(100, Math.round(trust)));
+  const riskScore = 100 - trustScore;
   const riskLevel = riskScore >= 50 ? 'HIGH' : riskScore >= 25 ? 'MEDIUM' : 'LOW';
 
   return {
@@ -1003,7 +1067,7 @@ function inspectUpiPayload(payload) {
   const warnings = [];
   const positives = [];
   const engines = [];
-  let riskScore = 0;
+  let trust = 60; // Neutral baseline for unregistered UPI URIs until PSP & payee validate
 
   try {
     const url = new URL(payload);
@@ -1013,30 +1077,32 @@ function inspectUpiPayload(payload) {
     const cu = (url.searchParams.get('cu') || 'INR').trim().toUpperCase();
 
     if (!pa || !pa.includes('@')) {
-      riskScore += 45;
+      trust -= 50;
       warnings.push('Missing or malformed UPI VPA address (pa parameter).');
       engines.push({ engine: 'UPI Syntax Validator', category: 'Payment', status: 'MALICIOUS', detail: 'Invalid VPA format' });
     } else {
       const [handleUser, psp] = pa.toLowerCase().split('@');
       if (!handleUser || handleUser.length < 2) {
-        riskScore += 25;
+        trust -= 25;
         warnings.push('Suspiciously short UPI handle prefix.');
       }
       if (KNOWN_UPI_HANDLES.has(psp)) {
+        trust += 20;
         positives.push(`Verified Indian PSP handle suffix (@${psp}).`);
         engines.push({ engine: 'UPI PSP Registry', category: 'Payment', status: 'CLEAN', detail: `Recognized bank PSP (@${psp})` });
       } else {
-        riskScore += 25;
+        trust -= 30;
         warnings.push(`Unrecognized UPI PSP handle "@${psp}" — verify merchant identity carefully.`);
         engines.push({ engine: 'UPI PSP Registry', category: 'Payment', status: 'SUSPICIOUS', detail: `Unverified PSP (@${psp})` });
       }
     }
 
     if (!pn) {
-      riskScore += 15;
+      trust -= 15;
       warnings.push('Merchant payee name (pn) is missing.');
       engines.push({ engine: 'Payee Identity', category: 'Payment', status: 'SUSPICIOUS', detail: 'Missing payee name' });
     } else {
+      trust += 5;
       positives.push(`Payee name declared: "${pn}".`);
       engines.push({ engine: 'Payee Identity', category: 'Payment', status: 'CLEAN', detail: pn });
     }
@@ -1044,35 +1110,26 @@ function inspectUpiPayload(payload) {
     if (am !== null && am !== '') {
       const num = Number(am);
       if (Number.isNaN(num) || num <= 0) {
-        riskScore += 20;
+        trust -= 25;
         warnings.push(`Invalid pre-filled payment amount ("${am}").`);
       } else if (num > 10000) {
-        riskScore += 15;
+        trust -= 15;
         warnings.push(`High pre-filled payment amount detected (${cu} ${num.toLocaleString()}).`);
       } else {
         positives.push(`Pre-filled amount: ${cu} ${num.toLocaleString()}.`);
       }
     }
   } catch {
-    riskScore += 40;
+    trust -= 45;
     warnings.push('Malformed UPI URI structure.');
     engines.push({ engine: 'UPI Syntax Validator', category: 'Payment', status: 'MALICIOUS', detail: 'Parse failure' });
   }
 
-  riskScore = Math.max(0, Math.min(100, riskScore));
-  const trustScore = Math.max(0, 100 - riskScore);
+  const trustScore = Math.max(0, Math.min(100, trust));
+  const riskScore = 100 - trustScore;
   const riskLevel = riskScore >= 50 ? 'HIGH' : riskScore >= 25 ? 'MEDIUM' : 'LOW';
 
-  return {
-    type: 'payment',
-    riskScore,
-    trustScore,
-    riskLevel,
-    warnings,
-    positives,
-    engines,
-    telemetry: {},
-  };
+  return { type: 'payment', riskScore, trustScore, riskLevel, warnings, positives, engines, telemetry: {} };
 }
 
 function getLiveOpenPhishSamples(limit = 5) {
@@ -1083,6 +1140,7 @@ function getFeedStats() {
   return {
     openPhishCount: feedCache.openPhishUrls.size,
     phishArmyCount: feedCache.phishArmyDomains.size,
+    certPlCount: feedCache.certPlDomains.size,
     rdapTldsCount: feedCache.rdapTldMap.size,
     lastFeedSync: feedCache.openPhishUpdatedAt ? new Date(feedCache.openPhishUpdatedAt).toISOString() : null,
   };

@@ -167,18 +167,18 @@ app.post('/api/verify', async (req, res) => {
   } else if (analysis.riskLevel === 'HIGH' || maliciousEngines > 0) {
     verdict = 'FLAGGED';
     verdictMessage = `DANGER: Threat intelligence flagged ${maliciousEngines} malicious and ${suspiciousEngines} suspicious signal(s). Do not open or pay.`;
-  } else if (analysis.trustScore >= 85 && analysis.riskLevel === 'LOW') {
+  } else if (analysis.trustScore >= 80 && analysis.riskLevel === 'LOW') {
     verdictMessage =
       'Not in QRShield merchant ledger, but verified high-trust across live DNS, TLS, RDAP domain age, and threat feeds.';
   }
 
-  const effectiveRiskScore =
-    verdict === 'FLAGGED'
-      ? Math.max(analysis.riskScore, 80)
-      : verdict === 'REVOKED'
-        ? Math.max(analysis.riskScore, 70)
-        : analysis.riskScore;
-  const effectiveTrustScore = Math.max(0, 100 - effectiveRiskScore);
+  let effectiveTrustScore = analysis.trustScore;
+  if (record?.status === 'VERIFIED' && maliciousEngines === 0) {
+    effectiveTrustScore = Math.min(100, effectiveTrustScore + 22);
+  } else if (verdict === 'FLAGGED' || verdict === 'REVOKED') {
+    effectiveTrustScore = Math.min(effectiveTrustScore, 15);
+  }
+  const effectiveRiskScore = 100 - effectiveTrustScore;
 
   res.json({
     payload: trimmed,
