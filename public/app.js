@@ -130,9 +130,19 @@ async function api(url, options = {}) {
   }
 
   const normalizedUrl = url.startsWith('/api/') ? `.${url}` : url;
+  const extraHeaders = {};
+  const vtKey = sessionStorage.getItem('qrshield_vt_key');
+  const gsbKey = sessionStorage.getItem('qrshield_gsb_key');
+  if (vtKey) extraHeaders['x-vt-api-key'] = vtKey;
+  if (gsbKey) extraHeaders['x-gsb-api-key'] = gsbKey;
+
   const res = await fetch(normalizedUrl, {
-    headers: { 'Content-Type': 'application/json' },
     ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...extraHeaders,
+      ...(options.headers || {}),
+    },
   });
 
   // If the server responds with 404 HTML (e.g., static host or older backend), fall back cleanly
@@ -173,6 +183,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     closeModal('qrModal');
     closeModal('actionModal');
+    closeModal('apiKeysModal');
   }
 });
 
@@ -254,7 +265,11 @@ async function loadStats() {
     document.getElementById('statRevoked').textContent = stats.revokedCount;
     document.getElementById('statBlocks').textContent = stats.totalBlocks;
     document.getElementById('statBusinesses').textContent = stats.businessCount;
-    document.getElementById('statMeta').textContent = `PoW Difficulty ${stats.difficulty} • Valid`;
+    const feedTotal = (stats.threatIntel?.openPhishCount || 0) + (stats.threatIntel?.phishArmyCount || 0);
+    document.getElementById('statMeta').textContent =
+      feedTotal > 0
+        ? `${feedTotal.toLocaleString()} live threats synced`
+        : `PoW Difficulty ${stats.difficulty} • Valid`;
 
     document.getElementById('consensusDiff').textContent = stats.difficulty;
     document.getElementById('latestHashShort').textContent = shortHash(stats.latestBlockHash, 14, 10);
@@ -279,25 +294,20 @@ async function refreshAll() {
   await Promise.all([loadStats(), loadRegistry(), loadChain()]);
 }
 
-// ─── Risk Gauge SVG Helper ────────────────────────────────────────────────────
-function renderRiskGauge(score, level, verdict = '') {
+// ─── Risk Gauge SVG Helper (Trust Score 0-100) ───────────────────────────────
+function renderTrustGauge(trustScore, riskLevel, verdict = '') {
   const radius = 29;
   const circ = 2 * Math.PI * radius;
-  const clamped = Math.max(0, Math.min(100, Number(score) || 0));
+  const clamped = Math.max(0, Math.min(100, Number(trustScore) ?? 50));
   const offset = circ - (clamped / 100) * circ;
-  const isBlockedStatus = verdict === 'REVOKED' || verdict === 'FLAGGED';
-  const color =
-    level === 'HIGH'
-      ? '#dc2626'
-      : level === 'MEDIUM'
-        ? '#d97706'
-        : isBlockedStatus
-          ? '#64748b'
-          : '#059669';
+  const isDanger = verdict === 'FLAGGED' || verdict === 'REVOKED' || riskLevel === 'HIGH' || clamped < 45;
+  const isWarn = !isDanger && (riskLevel === 'MEDIUM' || clamped < 80);
+  const color = isDanger ? '#dc2626' : isWarn ? '#d97706' : '#059669';
+  const label = clamped >= 80 ? 'TRUSTED' : clamped >= 45 ? 'CAUTION' : 'DANGER';
 
   return `
     <div class="risk-gauge-wrap">
-      <div class="risk-gauge" aria-label="Heuristic URL phishing risk score ${clamped} out of 100">
+      <div class="risk-gauge" aria-label="Trust score ${clamped} out of 100">
         <svg width="72" height="72" viewBox="0 0 72 72">
           <circle cx="36" cy="36" r="${radius}" fill="none" stroke="rgba(15,23,42,0.12)" stroke-width="6" />
           <circle
@@ -309,10 +319,10 @@ function renderRiskGauge(score, level, verdict = '') {
         </svg>
         <div class="risk-gauge-text">
           <strong style="color:${color}">${clamped}</strong>
-          <span>${escapeHtml(level)}</span>
+          <span>${label}</span>
         </div>
       </div>
-      <span class="risk-gauge-caption">URL Risk</span>
+      <span class="risk-gauge-caption">Trust / 100</span>
     </div>
   `;
 }
@@ -322,6 +332,14 @@ async function verifyPayload(payload) {
   const resultEl = document.getElementById('verifyResult');
   const tsEl = document.getElementById('verdictTimestamp');
 
+  tsEl.textContent = 'Scanning...';
+  resultEl.className = 'verdict-loading';
+  resultEl.innerHTML = `
+    <div class="spinner" aria-hidden="true"></div>
+    <strong>Running Multi-Engine Security Inspection</strong>
+    <p class="muted" style="margin:4px 0 0;font-size:0.84rem;">Checking Blockchain Ledger, OpenPhish, Phishing Army, PhishStats, URLScan.io, Tranco, RDAP, TLS &amp; DNS...</p>
+  `;
+
   try {
     const data = await api('/api/verify', {
       method: 'POST',
@@ -330,16 +348,84 @@ async function verifyPayload(payload) {
 
     tsEl.textContent = `Checked ${new Date().toLocaleTimeString()}`;
     const isLink = /^https?:\/\//i.test(data.payload) || /^upi:\/\//i.test(data.payload);
+    const analysis = data.analysis || {};
+    const trustScore = analysis.trustScore ?? Math.max(0, 100 - (analysis.riskScore || 0));
+    const det = analysis.detectionSummary || { malicious: 0, suspicious: 0, total: (analysis.engines || []).length };
+    const tel = analysis.telemetry || {};
 
     const warningsHtml =
-      data.analysis.warnings && data.analysis.warnings.length
-        ? `<ul class="warnings-list">${data.analysis.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>`
-        : `<p class="warnings-ok">&#10003; No heuristic phishing indicators detected in this ${escapeHtml(data.analysis.type)} payload.</p>`;
+      analysis.warnings && analysis.warnings.length
+        ? `<ul class="warnings-list">${analysis.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>`
+        : `<p class="warnings-ok">&#10003; Zero threat warnings flagged across inspected feeds and heuristics.</p>`;
+
+    const positivesHtml =
+      analysis.positives && analysis.positives.length
+        ? `
+          <div class="positives-box">
+            <h5>Verified Positive Signals (${analysis.positives.length})</h5>
+            <ul class="positives-list">${analysis.positives.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul>
+          </div>
+        `
+        : '';
+
+    const telemetryItems = [];
+    if (analysis.effectiveUrl && analysis.effectiveUrl !== data.payload) {
+      telemetryItems.push(`
+        <div class="meta-item meta-item-full">
+          <div class="meta-key"><span>Resolved Redirect Destination</span></div>
+          <div class="meta-val mono" style="font-size:0.76rem;">${escapeHtml(analysis.effectiveUrl)}</div>
+        </div>
+      `);
+    }
+    if (tel.rdap?.available && tel.rdap.ageDays !== null) {
+      telemetryItems.push(`
+        <div class="meta-item">
+          <div class="meta-key"><span>RDAP Domain Age</span></div>
+          <div class="meta-val">
+            <strong>${(tel.rdap.ageDays / 365).toFixed(1)} yrs (${tel.rdap.ageDays.toLocaleString()}d)</strong>
+            <div class="muted" style="font-size:0.76rem;">${escapeHtml(tel.rdap.registrar || tel.rdap.domain)}</div>
+          </div>
+        </div>
+      `);
+    }
+    if (tel.tls?.available) {
+      telemetryItems.push(`
+        <div class="meta-item">
+          <div class="meta-key"><span>TLS / SSL Certificate</span></div>
+          <div class="meta-val">
+            <strong>${tel.tls.authorized && !tel.tls.expired ? 'Valid CA Signed' : 'Untrusted / Expired'}</strong>
+            <div class="muted" style="font-size:0.76rem;">${escapeHtml(tel.tls.issuer)} (${tel.tls.daysRemaining ?? '?'}d left)</div>
+          </div>
+        </div>
+      `);
+    }
+    if (tel.tranco?.ranked) {
+      telemetryItems.push(`
+        <div class="meta-item">
+          <div class="meta-key"><span>Tranco Global Rank</span></div>
+          <div class="meta-val">
+            <strong>#${tel.tranco.rank.toLocaleString()} Globally</strong>
+            <div class="muted" style="font-size:0.76rem;">Top 1M verified popularity</div>
+          </div>
+        </div>
+      `);
+    }
+    if (tel.dns?.resolved && tel.dns.aRecords?.length) {
+      telemetryItems.push(`
+        <div class="meta-item">
+          <div class="meta-key"><span>DNS &amp; Mail Auth</span></div>
+          <div class="meta-val">
+            <strong class="mono" style="font-size:0.8rem;">${escapeHtml(tel.dns.aRecords[0])}</strong>
+            <div class="muted" style="font-size:0.76rem;">SPF: ${tel.dns.hasSpf ? 'Yes' : 'No'} · DMARC: ${tel.dns.hasDmarc ? 'Yes' : 'No'}</div>
+          </div>
+        </div>
+      `);
+    }
 
     const issuerSection = data.record
       ? `
         <div class="meta-item">
-          <div class="meta-key"><span>Registered Issuer</span></div>
+          <div class="meta-key"><span>On-Chain Issuer</span></div>
           <div class="meta-val">
             <strong>${escapeHtml(data.record.businessName || 'Community Report')}</strong>
             ${data.record.businessDomain ? `<div class="muted" style="font-size:0.78rem;">${escapeHtml(data.record.businessDomain)}</div>` : ''}
@@ -352,28 +438,34 @@ async function verifyPayload(payload) {
             <div class="muted" style="font-size:0.78rem;">${escapeHtml(data.record.label)}</div>
           </div>
         </div>
-        ${
-          data.record.wallet
-            ? `<div class="meta-item meta-item-full">
-                <div class="meta-key">
-                  <span>Issuer Wallet Address</span>
-                  <button type="button" class="copy-inline" data-copy="${escapeHtml(data.record.wallet)}">Copy</button>
-                </div>
-                <div class="meta-val mono" style="font-size:0.76rem;">${escapeHtml(data.record.wallet)}</div>
-              </div>`
-            : ''
-        }
       `
-      : `
-        <div class="meta-item">
-          <div class="meta-key"><span>Ledger Status</span></div>
-          <div class="meta-val"><strong>Not Found On-Chain</strong></div>
+      : '';
+
+    const enginesList = analysis.engines || [];
+    const enginesHtml = enginesList.length
+      ? `
+        <div class="engine-matrix">
+          <div class="engine-matrix-head">
+            <span>Multi-Engine Intelligence Matrix (${enginesList.length} checks)</span>
+            <span>${det.malicious} Malicious · ${det.suspicious} Suspicious</span>
+          </div>
+          ${enginesList
+            .map(
+              (eng) => `
+            <div class="engine-row">
+              <div class="engine-name">
+                <strong>${escapeHtml(eng.engine)}</strong>
+                <span>${escapeHtml(eng.category)}</span>
+              </div>
+              <div class="engine-detail">${escapeHtml(eng.detail)}</div>
+              <span class="eng-badge eng-${escapeHtml(eng.status)}">${escapeHtml(eng.status)}</span>
+            </div>
+          `
+            )
+            .join('')}
         </div>
-        <div class="meta-item">
-          <div class="meta-key"><span>Detected Type</span></div>
-          <div class="meta-val" style="text-transform:capitalize;"><strong>${escapeHtml(data.analysis.type)}</strong></div>
-        </div>
-      `;
+      `
+      : '';
 
     const actionNavBtn = isLink
       ? data.isSafeToOpen
@@ -383,20 +475,29 @@ async function verifyPayload(payload) {
 
     const verdictLabelMap = {
       VERIFIED: 'Authenticated & Trusted',
-      UNVERIFIED: 'Unregistered — Caution Advised',
+      UNVERIFIED: trustScore >= 85 ? 'Unregistered — High Internet Trust' : 'Unregistered — Caution Advised',
       REVOKED: 'Revoked Credential — Blocked',
       FLAGGED: 'Malicious Threat — Do Not Open',
     };
 
+    const bannerClass =
+      data.verdict === 'UNVERIFIED' && trustScore >= 85
+        ? 'verdict-VERIFIED'
+        : `verdict-${data.verdict}`;
+
     resultEl.className = '';
     resultEl.innerHTML = `
-      <div class="verdict-banner verdict-${data.verdict}">
+      <div class="verdict-banner ${bannerClass}">
         <div>
-          <span class="verdict-title-tag">On-Chain Status: ${data.verdict}</span>
+          <span class="verdict-title-tag">On-Chain: ${data.verdict} · Detections: ${det.malicious}/${det.total}</span>
           <h4 class="verdict-heading">${verdictLabelMap[data.verdict] || data.verdict}</h4>
           <p class="verdict-msg">${escapeHtml(data.verdictMessage)}</p>
+          <div class="score-badges-row">
+            <span class="score-mini-pill">Trust Score: ${trustScore}/100</span>
+            <span class="score-mini-pill">Risk Score: ${analysis.riskScore}/100 (${analysis.riskLevel})</span>
+          </div>
         </div>
-        ${renderRiskGauge(data.analysis.riskScore, data.analysis.riskLevel, data.verdict)}
+        ${renderTrustGauge(trustScore, analysis.riskLevel, data.verdict)}
       </div>
 
       <div class="meta-grid">
@@ -417,12 +518,17 @@ async function verifyPayload(payload) {
         </div>
 
         ${issuerSection}
+        ${telemetryItems.join('')}
       </div>
 
+      ${positivesHtml}
+
       <div class="warnings-box">
-        <h5>Heuristic Phishing Analysis (${data.analysis.riskScore}/100 Risk)</h5>
+        <h5>Risk &amp; Threat Findings</h5>
         ${warningsHtml}
       </div>
+
+      ${enginesHtml}
 
       <div class="verdict-actions">
         ${actionNavBtn}
@@ -486,13 +592,61 @@ document.getElementById('verifyForm').addEventListener('submit', (e) => {
   if (val) verifyPayload(val);
 });
 
-document.querySelectorAll('.chip').forEach((chip) => {
+document.querySelectorAll('.chip[data-sample]').forEach((chip) => {
   chip.addEventListener('click', () => {
     const sample = chip.dataset.sample;
     document.getElementById('payloadInput').value = sample;
     verifyPayload(sample);
   });
 });
+
+// Live OpenPhish active threat test chip
+const livePhishBtn = document.getElementById('liveOpenPhishChip');
+if (livePhishBtn) {
+  livePhishBtn.addEventListener('click', async () => {
+    try {
+      const data = await api('/api/intel/live-phish');
+      const sample = data.samples?.[0];
+      if (!sample) {
+        showToast('No live OpenPhish sample currently available.');
+        return;
+      }
+      document.getElementById('payloadInput').value = sample;
+      showToast('Fetched live phishing URL from OpenPhish feed');
+      verifyPayload(sample);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+// Optional API keys modal (sessionStorage only)
+const openApiKeysBtn = document.getElementById('openApiKeysBtn');
+if (openApiKeysBtn) {
+  openApiKeysBtn.addEventListener('click', () => {
+    document.getElementById('vtKeyInput').value = sessionStorage.getItem('qrshield_vt_key') || '';
+    document.getElementById('gsbKeyInput').value = sessionStorage.getItem('qrshield_gsb_key') || '';
+    openModal('apiKeysModal');
+  });
+  document.getElementById('saveApiKeysBtn').addEventListener('click', () => {
+    const vt = document.getElementById('vtKeyInput').value.trim();
+    const gsb = document.getElementById('gsbKeyInput').value.trim();
+    if (vt) sessionStorage.setItem('qrshield_vt_key', vt);
+    else sessionStorage.removeItem('qrshield_vt_key');
+    if (gsb) sessionStorage.setItem('qrshield_gsb_key', gsb);
+    else sessionStorage.removeItem('qrshield_gsb_key');
+    closeModal('apiKeysModal');
+    showToast('External API keys saved for this browser session');
+  });
+  document.getElementById('clearApiKeysBtn').addEventListener('click', () => {
+    sessionStorage.removeItem('qrshield_vt_key');
+    sessionStorage.removeItem('qrshield_gsb_key');
+    document.getElementById('vtKeyInput').value = '';
+    document.getElementById('gsbKeyInput').value = '';
+    closeModal('apiKeysModal');
+    showToast('Cleared external API keys');
+  });
+}
 
 // ─── Image File Decoding (Click + Drag & Drop) ────────────────────────────────
 function decodeQrImageFile(file) {

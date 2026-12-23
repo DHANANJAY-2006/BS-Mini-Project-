@@ -4,7 +4,12 @@ const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
 const { QRBlockchain, sha256 } = require('./blockchain');
-const { analyzePayload } = require('./analyzer');
+const {
+  inspectPayloadDeep,
+  refreshThreatFeeds,
+  getLiveOpenPhishSamples,
+  getFeedStats,
+} = require('./threat-intel');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -37,6 +42,27 @@ app.get('/api/stats', (req, res) => {
     totalRecords: records.length,
     latestBlockHash: blockchain.getLatestBlock().hash,
     genesisTimestamp: blockchain.chain[0]?.timestamp || null,
+    threatIntel: getFeedStats(),
+  });
+});
+
+// ─── API: Threat Intelligence Feed Status & Live Phish Sample ─────────────────
+app.get('/api/intel/status', async (req, res) => {
+  await refreshThreatFeeds();
+  res.json({
+    ...getFeedStats(),
+    vtEnvConfigured: Boolean(process.env.VIRUSTOTAL_API_KEY),
+    gsbEnvConfigured: Boolean(process.env.GOOGLE_SAFE_BROWSING_KEY),
+  });
+});
+
+app.get('/api/intel/live-phish', async (req, res) => {
+  await refreshThreatFeeds();
+  const samples = getLiveOpenPhishSamples(5);
+  res.json({
+    source: 'OpenPhish Live Feed (openphish.com)',
+    count: samples.length,
+    samples,
   });
 });
 
@@ -75,8 +101,8 @@ app.get('/api/contract', (req, res) => {
   }
 });
 
-// ─── API: Verify QR Payload Against Blockchain + Heuristics ───────────────────
-app.post('/api/verify', (req, res) => {
+// ─── API: Verify QR Payload Against Blockchain + Live Threat Intelligence ─────
+app.post('/api/verify', async (req, res) => {
   const { payload } = req.body || {};
   if (!payload || !String(payload).trim()) {
     return res.status(400).json({ error: 'QR payload is required.' });
@@ -85,28 +111,74 @@ app.post('/api/verify', (req, res) => {
   const trimmed = String(payload).trim();
   const payloadHash = sha256(trimmed);
   const record = blockchain.verifyHash(payloadHash);
-  const analysis = analyzePayload(trimmed);
+
+  const vtApiKey = req.headers['x-vt-api-key'] ? String(req.headers['x-vt-api-key']).trim() : '';
+  const gsbApiKey = req.headers['x-gsb-api-key'] ? String(req.headers['x-gsb-api-key']).trim() : '';
+
+  const analysis = await inspectPayloadDeep(trimmed, { vtApiKey, gsbApiKey });
+
+  // Prepend the Blockchain Registry engine result into the engine matrix
+  const blockchainEngine = record
+    ? {
+        engine: 'QRShield Blockchain Ledger',
+        category: 'On-Chain Registry',
+        status: record.status === 'VERIFIED' ? 'CLEAN' : 'MALICIOUS',
+        detail:
+          record.status === 'VERIFIED'
+            ? `Verified by ${record.businessName} (Block #${record.blockIndex})`
+            : record.status === 'REVOKED'
+              ? `Revoked by ${record.businessName} (Block #${record.revokeBlockIndex || record.blockIndex})`
+              : `Flagged on-chain (${record.reportCount} report${record.reportCount === 1 ? '' : 's'})`,
+      }
+    : {
+        engine: 'QRShield Blockchain Ledger',
+        category: 'On-Chain Registry',
+        status: 'INFO',
+        detail: 'Not registered in merchant ledger',
+      };
+
+  analysis.engines = [blockchainEngine, ...(analysis.engines || [])];
+
+  const maliciousEngines = analysis.engines.filter((e) => e.status === 'MALICIOUS').length;
+  const suspiciousEngines = analysis.engines.filter((e) => e.status === 'SUSPICIOUS').length;
+  const totalEngines = analysis.engines.length;
 
   let verdict = 'UNVERIFIED';
   let verdictMessage =
-    'This QR code is not registered on the blockchain. Proceed with caution before opening or paying.';
+    'Not registered in the QRShield business ledger. Review live threat-intelligence checks below before proceeding.';
 
   if (record) {
     if (record.status === 'VERIFIED') {
-      verdict = 'VERIFIED';
-      verdictMessage = `Authenticated on-chain by ${record.businessName} (${record.businessDomain}).`;
+      if (maliciousEngines > 0) {
+        verdict = 'FLAGGED';
+        verdictMessage = `WARNING: Registered by ${record.businessName}, but live threat intelligence detected malicious signals!`;
+      } else {
+        verdict = 'VERIFIED';
+        verdictMessage = `Authenticated on-chain by ${record.businessName} (${record.businessDomain}) and verified across live security checks.`;
+      }
     } else if (record.status === 'REVOKED') {
       verdict = 'REVOKED';
-      verdictMessage = `WARNING: This QR code was revoked by ${record.businessName}. Do not use it.`;
+      verdictMessage = `WARNING: This QR code was revoked by ${record.businessName}. Do not open or pay.`;
     } else if (record.status === 'FLAGGED') {
       verdict = 'FLAGGED';
       const reportWord = record.reportCount === 1 ? 'report' : 'reports';
-      verdictMessage = `DANGER: This QR code has been flagged as malicious on-chain (${record.reportCount} ${reportWord}).`;
+      verdictMessage = `DANGER: This QR code is flagged as malicious on-chain (${record.reportCount} ${reportWord}).`;
     }
-  } else if (analysis.riskLevel === 'HIGH') {
+  } else if (analysis.riskLevel === 'HIGH' || maliciousEngines > 0) {
+    verdict = 'FLAGGED';
+    verdictMessage = `DANGER: Threat intelligence flagged ${maliciousEngines} malicious and ${suspiciousEngines} suspicious signal(s). Do not open or pay.`;
+  } else if (analysis.trustScore >= 85 && analysis.riskLevel === 'LOW') {
     verdictMessage =
-      'DANGER: Unregistered QR code with high phishing risk indicators. Do not open or make payments.';
+      'Not in QRShield merchant ledger, but verified high-trust across live DNS, TLS, RDAP domain age, and threat feeds.';
   }
+
+  const effectiveRiskScore =
+    verdict === 'FLAGGED'
+      ? Math.max(analysis.riskScore, 80)
+      : verdict === 'REVOKED'
+        ? Math.max(analysis.riskScore, 70)
+        : analysis.riskScore;
+  const effectiveTrustScore = Math.max(0, 100 - effectiveRiskScore);
 
   res.json({
     payload: trimmed,
@@ -114,8 +186,20 @@ app.post('/api/verify', (req, res) => {
     verdict,
     verdictMessage,
     record,
-    analysis,
-    isSafeToOpen: verdict === 'VERIFIED' && analysis.riskLevel !== 'HIGH',
+    analysis: {
+      ...analysis,
+      riskScore: effectiveRiskScore,
+      trustScore: effectiveTrustScore,
+      detectionSummary: {
+        malicious: maliciousEngines,
+        suspicious: suspiciousEngines,
+        clean: analysis.engines.filter((e) => e.status === 'CLEAN').length,
+        total: totalEngines,
+      },
+    },
+    isSafeToOpen:
+      (verdict === 'VERIFIED' || (verdict === 'UNVERIFIED' && effectiveTrustScore >= 85)) &&
+      effectiveRiskScore < 25,
   });
 });
 

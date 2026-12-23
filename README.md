@@ -6,10 +6,15 @@ A full-stack blockchain security application that stops **QR-code phishing (quis
 
 ## Key Features
 
-- **Scan & Verify (Camera, Image Upload, or Manual):**
-  - Scan QR codes live with your device camera, upload a QR image, or paste any URL/UPI payload.
-  - Computes the SHA-256 hash and verifies it against the blockchain registry (`VERIFIED`, `UNVERIFIED`, `REVOKED`, or `FLAGGED`).
-  - Built-in **heuristic phishing analyzer** flags unencrypted HTTP, raw IP links, URL shorteners, Punycode homographs, suspicious keywords, and malformed UPI URIs.
+- **Multi-Engine Real-Time Threat Intelligence (10+ Live Checks, Zero Keys Required):**
+  - **OpenPhish Live Feed** & **Phishing Army Blocklist** (148,000+ active phishing URLs & domains synced automatically).
+  - **PhishStats API** & **URLScan.io Public Search API** for historical malicious scan verdicts.
+  - **Authoritative IANA RDAP Lookup** (1,200+ TLDs) for exact domain age & registrar verification.
+  - **Tranco Global Top-1M Domain Rank** for established site reputation calibration (`0–100` Trust & Risk Scores).
+  - **Live TLS/SSL Certificate Audit** (CA trust, issuer, expiry days) & **DNS / SPF / DMARC** inspection.
+  - **Redirect Unshortener & Download Guard** (traces multi-hop `301`/`302` redirects and blocks `.apk`/`.exe` payloads).
+  - **Brand Impersonation & Typosquatting Engine** (Levenshtein + homoglyph detection against PayPal, Google, Microsoft, Apple, SBI, HDFC, ICICI, Paytm, PhonePe, Binance, GitHub, etc.) + **UPI PSP Validator**.
+  - **Optional External APIs:** Plug in your own VirusTotal v3 (70+ AV engines) or Google Safe Browsing key in the browser session UI.
 - **Business QR Registration & Generator:**
   - Businesses register official URL, payment (UPI/wallet), or document QR payloads onto the blockchain.
   - Automatically mines a new block and generates a **downloadable PNG QR code**.
@@ -44,9 +49,10 @@ BS-Mini-Project-/
 │   ├── styles.css          # Clean, responsive professional styling
 │   └── app.js              # Scanner, registration, registry & explorer logic
 ├── server/
-│   ├── analyzer.js         # Heuristic phishing / quishing risk analyzer
+│   ├── analyzer.js         # Lightweight heuristic analyzer module
 │   ├── blockchain.js       # SHA-256 hash-chained PoW ledger with persistence
-│   └── index.js            # Express REST API & static server
+│   ├── index.js            # Express REST API & static server
+│   └── threat-intel.js     # Multi-engine live threat-intelligence & forensic pipeline
 ├── package.json
 └── README.md
 ```
@@ -81,6 +87,8 @@ Open **http://localhost:3000** in your browser.
 | `GET` | `/api/qr-image` | Generate a high-contrast PNG QR image data URL for any payload |
 | `GET` | `/api/chain` | Fetch all mined blocks in the ledger |
 | `GET` | `/api/chain/verify` | Verify SHA-256 links and PoW integrity across all blocks |
+| `GET` | `/api/intel/status` | Live counts for OpenPhish, Phishing Army & IANA RDAP feeds |
+| `GET` | `/api/intel/live-phish` | Fetch active live phishing URLs from OpenPhish for testing |
 | `GET` | `/api/contract` | Serve the production Solidity smart contract source (`contracts/QRRegistry.sol`) |
 
 ---

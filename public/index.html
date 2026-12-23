@@ -122,8 +122,8 @@
         <div class="pipeline-step">
           <span class="step-num">04</span>
           <div>
-            <strong>Heuristic Audit</strong>
-            <span>Phishing risk scoring</span>
+            <strong>Live Threat Intel</strong>
+            <span>OpenPhish, RDAP, TLS, DNS</span>
           </div>
         </div>
         <div class="pipeline-arrow" aria-hidden="true">→</div>
@@ -214,7 +214,10 @@
         <div class="panel">
           <div class="panel-title-row">
             <h3>Scanner &amp; Payload Input</h3>
-            <span class="micro-badge">Client-Side Decode</span>
+            <div class="row-actions">
+              <button id="openApiKeysBtn" class="btn btn-secondary btn-sm" type="button" title="Optional: Add VirusTotal / Google Safe Browsing API keys">API Keys</button>
+              <span class="micro-badge">Client-Side Decode</span>
+            </div>
           </div>
 
           <div class="scanner-controls">
@@ -263,13 +266,15 @@
           </form>
 
           <div class="sample-section">
-            <span class="sample-label">Quick Verification Scenarios</span>
+            <span class="sample-label">Real-World Verification Scenarios</span>
             <div class="chip-grid">
-              <button type="button" class="chip chip-green" data-sample="https://portal.university.edu/fee-payment">Verified Portal URL</button>
-              <button type="button" class="chip chip-green" data-sample="upi://pay?pa=campusstore@okicici&pn=CampusStore&cu=INR">Verified UPI Payment</button>
-              <button type="button" class="chip chip-red" data-sample="http://198.51.100.42/free-kyc-update?ref=urgent">Flagged Phishing IP</button>
-              <button type="button" class="chip chip-amber" data-sample="https://bit.ly/3xFakeKyc">URL Shortener</button>
-              <button type="button" class="chip chip-amber" data-sample="https://xn--pypal-4ve.com/login-now">Punycode Homograph</button>
+              <button type="button" class="chip chip-green" data-sample="https://ethereum.org/en/">Verified: Ethereum.org</button>
+              <button type="button" class="chip chip-green" data-sample="https://github.com/DHANANJAY-2006/BS-Mini-Project-">Verified: GitHub Repo</button>
+              <button type="button" class="chip chip-green" data-sample="upi://pay?pa=campusstore@okicici&pn=CampusStore&cu=INR">Verified: Campus UPI</button>
+              <button type="button" class="chip chip-green" data-sample="https://paypal.com">Internet Safe: PayPal</button>
+              <button type="button" class="chip chip-red" data-sample="https://paypa1-security-login.com/verify">Attack: PayPal Typosquat</button>
+              <button type="button" class="chip chip-red" data-sample="http://198.51.100.42/free-kyc-update?ref=urgent">Attack: Flagged IP</button>
+              <button type="button" class="chip chip-red" id="liveOpenPhishChip">Live Threat: OpenPhish</button>
             </div>
           </div>
         </div>
@@ -288,10 +293,10 @@
             <h4>Ready to Authenticate QR Payload</h4>
             <p>Submit a QR image, scan via camera, or select one of the test scenarios on the left to inspect its blockchain provenance and phishing risk score.</p>
             <div class="empty-checks">
-              <span>&#10003; SHA-256 hash verification</span>
-              <span>&#10003; On-chain issuer lookup</span>
-              <span>&#10003; Revocation &amp; report check</span>
-              <span>&#10003; Real-time URL/UPI heuristics</span>
+              <span>&#10003; On-chain SHA-256 registry</span>
+              <span>&#10003; OpenPhish &amp; Phishing Army (148k+)</span>
+              <span>&#10003; RDAP domain age &amp; Tranco #1M</span>
+              <span>&#10003; Live DNS, TLS cert &amp; redirects</span>
             </div>
           </div>
         </div>
@@ -594,6 +599,8 @@
               <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/qr-image</code></td><td>Generates a high-contrast PNG QR image data URL for any registered payload.</td></tr>
               <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/chain</code></td><td>Returns all mined blocks in reverse chronological order with full metadata.</td></tr>
               <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/chain/verify</code></td><td>Recomputes every block hash, PoW prefix, and parent link to audit ledger integrity.</td></tr>
+              <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/intel/status</code></td><td>Live counts for OpenPhish, Phishing Army, and IANA RDAP threat feeds.</td></tr>
+              <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/intel/live-phish</code></td><td>Fetches current active phishing URLs from OpenPhish for live verification testing.</td></tr>
               <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/contract</code></td><td>Serves the production Solidity smart contract source (<code>contracts/QRRegistry.sol</code>).</td></tr>
             </tbody>
           </table>
@@ -684,6 +691,33 @@
       <div class="modal-foot">
         <button type="button" class="btn btn-secondary" data-close-modal="actionModal">Cancel</button>
         <button type="button" id="actionConfirmBtn" class="btn btn-primary">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Optional Threat Intel API Keys Modal -->
+  <div id="apiKeysModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="apiKeysModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="apiKeysModalTitle">Optional External Threat APIs</h3>
+        <button type="button" class="icon-close" data-close-modal="apiKeysModal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin-top:0;">
+          QRShield already runs 10+ live checks (OpenPhish, Phishing Army, PhishStats, URLScan.io, Tranco Top-1M, RDAP, TLS, DNS, Redirects) with zero keys. Optionally add your own keys (stored only in browser sessionStorage) to include VirusTotal v3 (70+ AV engines) &amp; Google Safe Browsing:
+        </p>
+        <div class="field" style="margin-bottom:12px;">
+          <label for="vtKeyInput">VirusTotal API Key (x-apikey)</label>
+          <input id="vtKeyInput" type="text" placeholder="Optional VirusTotal v3 API key..." autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="gsbKeyInput">Google Safe Browsing API Key</label>
+          <input id="gsbKeyInput" type="text" placeholder="Optional Google Safe Browsing key..." autocomplete="off" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="clearApiKeysBtn" class="btn btn-secondary">Clear</button>
+        <button type="button" id="saveApiKeysBtn" class="btn btn-primary">Save for Session</button>
       </div>
     </div>
   </div>
