@@ -274,10 +274,6 @@ async function loadStats() {
         ? `${feedTotal.toLocaleString()} live threats synced`
         : `PoW Difficulty ${stats.difficulty} • Valid`;
 
-    document.getElementById('consensusDiff').textContent = stats.difficulty;
-    document.getElementById('latestHashShort').textContent = shortHash(stats.latestBlockHash, 14, 10);
-    document.getElementById('genesisDate').textContent = formatDate(stats.genesisTimestamp);
-
     const modeLabel = appState.mode === 'local' ? 'Local Ledger' : 'Ledger Valid';
     const pill = document.getElementById('chainStatusPill');
     pill.className = `status-pill ${stats.chainValid ? 'valid' : 'invalid'}`;
@@ -294,7 +290,7 @@ async function loadStats() {
 }
 
 async function refreshAll() {
-  await Promise.all([loadStats(), loadRegistry(), loadChain()]);
+  await Promise.all([loadStats(), loadRegistry()]);
 }
 
 // ─── Risk Gauge SVG Helper (Trust Score 0-100) ───────────────────────────────
@@ -771,75 +767,7 @@ function stopCamera() {
 document.getElementById('startCameraBtn').addEventListener('click', startCamera);
 document.getElementById('stopCameraBtn').addEventListener('click', stopCamera);
 
-// ─── Section 02: Live SHA-256 Preview & Registration ──────────────────────────
-const regPayloadInput = document.getElementById('regPayload');
-const regLiveHashEl = document.getElementById('regLiveHash');
-
-regPayloadInput.addEventListener('input', async () => {
-  const val = regPayloadInput.value.trim();
-  const box = regLiveHashEl.parentElement;
-  if (!val) {
-    regLiveHashEl.textContent = 'Enter a QR payload above to preview its SHA-256 fingerprint...';
-    box.classList.remove('has-hash');
-    return;
-  }
-  const digest = await computeSha256Browser(val);
-  if (digest) {
-    regLiveHashEl.textContent = digest;
-    box.classList.add('has-hash');
-  }
-});
-
-document.getElementById('registerForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const payload = document.getElementById('regPayload').value.trim();
-  const businessName = document.getElementById('regBusinessName').value.trim();
-  const businessDomain = document.getElementById('regDomain').value.trim();
-  const label = document.getElementById('regLabel').value.trim();
-  const category = document.getElementById('regCategory').value;
-  const wallet = document.getElementById('regWallet').value.trim();
-
-  try {
-    const data = await api('/api/register', {
-      method: 'POST',
-      body: JSON.stringify({ payload, businessName, businessDomain, label, category, wallet }),
-    });
-
-    const out = document.getElementById('registerOutput');
-    out.className = 'cert-box';
-    out.innerHTML = `
-      <div class="cert-qr-frame">
-        <img src="${data.qrDataUrl}" alt="Issued Official QR Code" />
-      </div>
-      <div class="cert-actions">
-        <a class="btn btn-primary btn-sm" href="${data.qrDataUrl}" download="qrshield-block-${data.blockIndex}.png">Download PNG</a>
-        <button type="button" class="btn btn-secondary btn-sm" id="testIssuedBtn">Test in Verifier</button>
-      </div>
-      <div class="cert-meta">
-        <div><strong>Issuer:</strong> ${escapeHtml(businessName)} (${escapeHtml(businessDomain)})</div>
-        <div><strong>Block Confirmed:</strong> #${data.blockIndex}</div>
-        <div><strong>Tx ID:</strong> <code style="font-size:0.74rem;">${escapeHtml(data.transaction.txId)}</code></div>
-        <div><strong>SHA-256 Hash:</strong> <code style="font-size:0.72rem;word-break:break-all;">${escapeHtml(data.payloadHash)}</code></div>
-      </div>
-    `;
-
-    document.getElementById('testIssuedBtn').addEventListener('click', () => {
-      document.getElementById('payloadInput').value = payload;
-      verifyPayload(payload);
-      document.getElementById('verify').scrollIntoView({ behavior: 'smooth' });
-    });
-
-    showToast(`Official QR registered & mined in Block #${data.blockIndex}`);
-    e.target.reset();
-    regLiveHashEl.textContent = 'Enter a QR payload above to preview its SHA-256 fingerprint...';
-    regLiveHashEl.parentElement.classList.remove('has-hash');
-    await refreshAll();
-  } catch (err) {
-    showToast(err.message);
-  }
-});
-
-// ─── Section 03: Registry Table ───────────────────────────────────────────────
+// ─── Section 02: Registry Table ───────────────────────────────────────────────
 async function showQrModalForRecord(payload, label, status) {
   if (!payload) {
     showToast('Full payload preview unavailable for this entry.');
@@ -996,79 +924,6 @@ document.querySelectorAll('#statusFilterPills .filter-pill').forEach((pill) => {
   });
 });
 
-// ─── Section 04: Blockchain Ledger Explorer ───────────────────────────────────
-function highlightPowHash(hash, difficulty = 2) {
-  if (!hash) return '—';
-  const safe = escapeHtml(hash);
-  if (safe.startsWith('0'.repeat(difficulty))) {
-    return `<span class="pow-prefix">${safe.slice(0, difficulty)}</span>${safe.slice(difficulty)}`;
-  }
-  return safe;
-}
-
-function summarizeTransaction(tx) {
-  if (tx.type === 'GENESIS') {
-    return `Genesis block initialized — ${escapeHtml(tx.note || 'QRShield Ledger v1.0')}`;
-  }
-  if (tx.type === 'REGISTER_QR') {
-    return `<strong>${escapeHtml(tx.businessName)}</strong> (${escapeHtml(tx.businessDomain)}) registered <em>${escapeHtml(tx.label)}</em> [${escapeHtml(tx.category)}] — digest <code>${escapeHtml(shortHash(tx.payloadHash, 10, 6))}</code>`;
-  }
-  if (tx.type === 'REVOKE_QR') {
-    return `Revoked QR digest <code>${escapeHtml(shortHash(tx.payloadHash, 10, 6))}</code> — Reason: ${escapeHtml(tx.reason || 'Revoked')}`;
-  }
-  if (tx.type === 'REPORT_QR') {
-    return `Threat reported for digest <code>${escapeHtml(shortHash(tx.payloadHash, 10, 6))}</code> by <strong>${escapeHtml(tx.reporter || 'User')}</strong> — ${escapeHtml(tx.reason || 'Suspicious')}`;
-  }
-  return escapeHtml(JSON.stringify(tx));
-}
-
-async function loadChain() {
-  const container = document.getElementById('blocksList');
-  try {
-    const { chain } = await api('/api/chain');
-    const diff = Number(document.getElementById('consensusDiff').textContent) || 2;
-
-    container.innerHTML = chain
-      .map((block, idx) => {
-        const tx = block.transactions[0] || {};
-        const connector =
-          idx < chain.length - 1
-            ? `<div class="chain-connector" aria-hidden="true"><span>linked via previousHash</span></div>`
-            : '';
-        return `
-        <article class="block-node">
-          <div class="block-header">
-            <div class="block-title-group">
-              <span class="block-index-pill">Block #${block.index}</span>
-              <span class="tx-pill tx-${escapeHtml(tx.type || 'TX')}">${escapeHtml(tx.type || 'TX')}</span>
-            </div>
-            <div class="block-meta-right">
-              ${escapeHtml(formatDate(block.timestamp))} &bull; Nonce: <strong>${block.nonce}</strong>
-            </div>
-          </div>
-
-          <div class="hash-grid">
-            <div class="hash-field">
-              <span>Block Hash (PoW Validated)</span>
-              <code>${highlightPowHash(block.hash, diff)}</code>
-            </div>
-            <div class="hash-field">
-              <span>Previous Block Hash</span>
-              <code>${escapeHtml(block.previousHash)}</code>
-            </div>
-          </div>
-
-          <div class="block-tx-summary">${summarizeTransaction(tx)}</div>
-        </article>
-        ${connector}
-      `;
-      })
-      .join('');
-  } catch (err) {
-    container.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
-  }
-}
-
 document.getElementById('verifyChainBtn').addEventListener('click', async () => {
   const banner = document.getElementById('chainIntegrityBanner');
   try {
@@ -1125,28 +980,7 @@ function highlightSolidity(source) {
   return out;
 }
 
-document.getElementById('exportChainBtn').addEventListener('click', async () => {
-  try {
-    const data = await api('/api/chain');
-    const ordered = data.chain.slice().reverse();
-    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), chain: ordered }, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `qrshield-ledger-${ordered.length}-blocks.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    showToast(`Exported ${ordered.length} blocks to JSON`);
-  } catch (err) {
-    showToast(err.message);
-  }
-});
-
-// ─── Section 06: Smart Contract Loader ────────────────────────────────────────
+// ─── Section 04: Smart Contract Loader ────────────────────────────────────────
 async function loadContract() {
   try {
     const data = await api('/api/contract');
@@ -1166,4 +1000,4 @@ document.getElementById('copyContractBtn').addEventListener('click', () => {
 });
 
 // ─── Initial Boot (all sections live immediately) ─────────────────────────────
-Promise.all([loadStats(), loadRegistry(), loadChain(), loadContract()]);
+Promise.all([loadStats(), loadRegistry(), loadContract()]);
