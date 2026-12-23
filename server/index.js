@@ -270,6 +270,11 @@ app.get('/api/chain/verify', (req, res) => {
   res.json(blockchain.verifyChainIntegrity());
 });
 
+// Explicit JSON 404 for unknown API routes (never return HTML for /api/*)
+app.all('/api/*', (req, res) => {
+  res.status(404).json({ error: `API route not found: ${req.method} ${req.path}` });
+});
+
 // Fallback to SPA index
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));

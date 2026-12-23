@@ -8,8 +8,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
-  <script src="/vendor/jsQR.js" defer></script>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./vendor/jsQR.js" defer></script>
+  <script src="./vendor/qrcode.js" defer></script>
+  <script src="./local-chain.js" defer></script>
 </head>
 <body>
   <!-- Sticky Navigation -->
@@ -448,10 +450,16 @@
             Every registration, revocation, and malicious report is sealed inside a mined Proof-of-Work block linked to its predecessor by SHA-256 hash. Any retroactive edit breaks every subsequent block link.
           </p>
         </div>
-        <button id="verifyChainBtn" class="btn btn-primary" type="button">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2L4 5v6c0 5 3.5 9.7 8 11 4.5-1.3 8-6 8-11V5l-8-3z"/><path d="M9 12l2 2 4-4"/></svg>
-          Run Integrity Audit
-        </button>
+        <div class="hero-actions-group">
+          <button id="exportChainBtn" class="btn btn-secondary" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Export Ledger JSON
+          </button>
+          <button id="verifyChainBtn" class="btn btn-primary" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2L4 5v6c0 5 3.5 9.7 8 11 4.5-1.3 8-6 8-11V5l-8-3z"/><path d="M9 12l2 2 4-4"/></svg>
+            Run Integrity Audit
+          </button>
+        </div>
       </div>
 
       <div class="panel">
@@ -681,6 +689,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js" defer></script>
+  <script src="./app.js" defer></script>
 </body>
 </html>

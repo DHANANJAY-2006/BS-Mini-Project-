@@ -4,6 +4,8 @@ const appState = {
   statusFilter: 'ALL',
   contractSource: '',
   pendingModalConfirm: null,
+  mode: 'detecting', // 'api' | 'local'
+  modeChecked: null,
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -77,19 +79,69 @@ async function copyText(text, label = 'Copied to clipboard') {
 }
 
 async function computeSha256Browser(text) {
-  if (!window.crypto || !window.crypto.subtle) return '';
-  const data = new TextEncoder().encode(text);
-  const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  if (window.crypto && window.crypto.subtle) {
+    try {
+      const data = new TextEncoder().encode(text);
+      const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(hashBuffer))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    } catch {}
+  }
+  if (window.QRShieldLocalChain) {
+    return window.QRShieldLocalChain.sha256(text);
+  }
+  return '';
+}
+
+async function detectBackendMode() {
+  if (appState.mode !== 'detecting') return appState.mode;
+  if (appState.modeChecked) return appState.modeChecked;
+
+  appState.modeChecked = (async () => {
+    // file:// always uses local in-browser blockchain engine
+    if (window.location.protocol === 'file:') {
+      appState.mode = 'local';
+      return 'local';
+    }
+    try {
+      const res = await fetch('./api/stats', { method: 'GET', cache: 'no-store' });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        appState.mode = 'api';
+        return 'api';
+      }
+    } catch {}
+    appState.mode = 'local';
+    return 'local';
+  })();
+
+  return appState.modeChecked;
 }
 
 async function api(url, options = {}) {
-  const res = await fetch(url, {
+  const mode = await detectBackendMode();
+
+  if (mode === 'local') {
+    if (!window.QRShieldLocalChain) {
+      throw new Error('Local blockchain engine failed to initialize.');
+    }
+    return window.QRShieldLocalChain.handle(url, options);
+  }
+
+  const normalizedUrl = url.startsWith('/api/') ? `.${url}` : url;
+  const res = await fetch(normalizedUrl, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
   });
+
+  // If the server responds with 404 HTML (e.g., static host or older backend), fall back cleanly
+  const contentType = res.headers.get('content-type') || '';
+  if (res.status === 404 && !contentType.includes('application/json') && window.QRShieldLocalChain) {
+    appState.mode = 'local';
+    return window.QRShieldLocalChain.handle(url, options);
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
@@ -208,11 +260,16 @@ async function loadStats() {
     document.getElementById('latestHashShort').textContent = shortHash(stats.latestBlockHash, 14, 10);
     document.getElementById('genesisDate').textContent = formatDate(stats.genesisTimestamp);
 
+    const modeLabel = appState.mode === 'local' ? 'Local Ledger' : 'Ledger Valid';
     const pill = document.getElementById('chainStatusPill');
     pill.className = `status-pill ${stats.chainValid ? 'valid' : 'invalid'}`;
     pill.innerHTML = `<span class="status-dot"></span><span>${
-      stats.chainValid ? `Ledger Valid · ${stats.totalBlocks} Blocks` : 'Integrity Warning'
+      stats.chainValid ? `${modeLabel} · ${stats.totalBlocks} Blocks` : 'Integrity Warning'
     }</span>`;
+    pill.title =
+      appState.mode === 'local'
+        ? 'Running with built-in client-side SHA-256 PoW blockchain persisted in browser storage (zero backend required).'
+        : 'Connected to live Node.js Express blockchain API.';
   } catch (err) {
     console.error('Failed to load stats:', err);
   }
@@ -910,6 +967,27 @@ function highlightSolidity(source) {
   out += escapeHtml(source.slice(lastIndex));
   return out;
 }
+
+document.getElementById('exportChainBtn').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/chain');
+    const ordered = data.chain.slice().reverse();
+    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), chain: ordered }, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `qrshield-ledger-${ordered.length}-blocks.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${ordered.length} blocks to JSON`);
+  } catch (err) {
+    showToast(err.message);
+  }
+});
 
 // ─── Section 06: Smart Contract Loader ────────────────────────────────────────
 async function loadContract() {

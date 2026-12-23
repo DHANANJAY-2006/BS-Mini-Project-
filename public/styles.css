@@ -261,9 +261,12 @@ code, pre, .mono {
 /* ─── Hero Section ─────────────────────────────────────────────────────────── */
 .hero {
   position: relative;
-  background: linear-gradient(160deg, var(--navy) 0%, var(--navy-mid) 58%, #162447 100%);
+  background:
+    radial-gradient(640px circle at 82% 18%, rgba(56, 189, 248, 0.16), transparent 60%),
+    radial-gradient(560px circle at 12% 8%, rgba(37, 99, 235, 0.28), transparent 58%),
+    linear-gradient(160deg, #070d1b 0%, var(--navy-mid) 56%, #132245 100%);
   color: #f8fafc;
-  padding: 58px 0 78px;
+  padding: 62px 0 82px;
   overflow: hidden;
 }
 
@@ -421,8 +424,15 @@ code, pre, .mono {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px 18px;
+  padding: 17px 19px;
   box-shadow: var(--shadow-md);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.08), 0 3px 8px rgba(15, 23, 42, 0.04);
+  border-color: var(--border-strong);
 }
 
 .kpi-head {
@@ -484,6 +494,19 @@ code, pre, .mono {
   justify-content: space-between;
   gap: 20px;
   flex-wrap: wrap;
+}
+
+.section-header-row > div:first-child {
+  flex: 1 1 520px;
+  min-width: 0;
+}
+
+.hero-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .section-index {
@@ -842,10 +865,13 @@ input:focus, select:focus {
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: inherit;
   font-size: 0.76rem;
   font-weight: 600;
-  padding: 5px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface-alt);
@@ -853,6 +879,19 @@ input:focus, select:focus {
   cursor: pointer;
   transition: all 0.15s ease;
 }
+
+.chip::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.chip-green::before { background: var(--green); }
+.chip-amber::before { background: var(--amber); }
+.chip-red::before { background: var(--red); }
 
 .chip-green:hover { background: var(--green-bg); border-color: var(--green-border); color: var(--green-dark); }
 .chip-amber:hover { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber-dark); }
@@ -1272,6 +1311,15 @@ tbody tr:last-child td {
   white-space: nowrap;
 }
 
+.badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
 .badge-VERIFIED { background: var(--green-bg); color: var(--green-dark); border: 1px solid var(--green-border); }
 .badge-REVOKED { background: var(--amber-bg); color: var(--amber-dark); border: 1px solid var(--amber-border); }
 .badge-FLAGGED { background: var(--red-bg); color: var(--red-dark); border: 1px solid var(--red-border); }
@@ -1512,6 +1560,13 @@ tbody tr:last-child td {
   border-radius: var(--radius);
   padding: 20px;
   box-shadow: var(--shadow-sm);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.spec-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--primary-border);
 }
 
 .spec-tag {

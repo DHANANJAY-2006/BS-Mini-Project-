@@ -64,6 +64,8 @@ npm start
 
 Open **http://localhost:3000** in your browser.
 
+> **Dual-Mode (Zero-404) Architecture:** When run via `npm start`, QRShield uses the live Node.js Express REST API persisted to `server/chain_data.json`. When opened as a static site (e.g., GitHub Pages, VS Code Live Server, or `public/index.html` directly), it automatically switches to its built-in client-side SHA-256 PoW blockchain engine (`public/local-chain.js`) with `localStorage` persistence and local offline QR encoding/decoding (`public/vendor/`).
+
 ---
 
 ## API Endpoints
