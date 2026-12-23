@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
 const { QRBlockchain, sha256 } = require('./blockchain');
@@ -8,6 +9,7 @@ const { analyzePayload } = require('./analyzer');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const blockchain = new QRBlockchain();
+const CONTRACT_PATH = path.join(__dirname, '..', 'contracts', 'QRRegistry.sol');
 
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
@@ -17,15 +19,60 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 app.get('/api/stats', (req, res) => {
   const records = blockchain.getRegistryState();
   const integrity = blockchain.verifyChainIntegrity();
+  const uniqueBusinesses = new Set(
+    records.filter((r) => r.businessName).map((r) => r.businessName.toLowerCase())
+  );
+  const totalReports = records.reduce((acc, r) => acc + (r.reportCount || 0), 0);
 
   res.json({
     totalBlocks: blockchain.chain.length,
     chainValid: integrity.valid,
+    difficulty: integrity.difficulty,
+    algorithm: 'SHA-256 + Proof-of-Work',
     verifiedCount: records.filter((r) => r.status === 'VERIFIED').length,
     revokedCount: records.filter((r) => r.status === 'REVOKED').length,
     flaggedCount: records.filter((r) => r.status === 'FLAGGED').length,
+    businessCount: uniqueBusinesses.size,
+    totalReports,
     totalRecords: records.length,
+    latestBlockHash: blockchain.getLatestBlock().hash,
+    genesisTimestamp: blockchain.chain[0]?.timestamp || null,
   });
+});
+
+// ─── API: Generate QR PNG Data URL for Any Payload ─────────────────────────────
+app.get('/api/qr-image', async (req, res) => {
+  const payload = String(req.query.payload || '').trim();
+  if (!payload) {
+    return res.status(400).json({ error: 'payload query parameter is required.' });
+  }
+  try {
+    const qrDataUrl = await QRCode.toDataURL(payload, {
+      width: 300,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0f172a', light: '#ffffff' },
+    });
+    res.json({ payload, payloadHash: sha256(payload), qrDataUrl });
+  } catch (err) {
+    res.status(500).json({ error: `Failed to generate QR code: ${err.message}` });
+  }
+});
+
+// ─── API: Serve Real Solidity Smart Contract Source ────────────────────────────
+app.get('/api/contract', (req, res) => {
+  try {
+    const source = fs.readFileSync(CONTRACT_PATH, 'utf8');
+    res.json({
+      filename: 'contracts/QRRegistry.sol',
+      solidityVersion: '^0.8.20',
+      license: 'MIT',
+      lineCount: source.split('\n').length,
+      source,
+    });
+  } catch (err) {
+    res.status(500).json({ error: `Unable to read smart contract: ${err.message}` });
+  }
 });
 
 // ─── API: Verify QR Payload Against Blockchain + Heuristics ───────────────────

@@ -3,182 +3,397 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QRShield — Blockchain QR Code Verification Registry</title>
+  <title>QRShield — Malicious QR Code Verification Registry Using Blockchain</title>
+  <meta name="description" content="Enterprise-grade blockchain registry preventing QR-code phishing (quishing) through SHA-256 cryptographic verification, Proof-of-Work ledger integrity, and real-time heuristic analysis." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div class="brand">
-        <div class="brand-icon" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <!-- Sticky Navigation -->
+  <header class="navbar" id="top">
+    <div class="container navbar-inner">
+      <a href="#top" class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2L4 5v6c0 5 3.5 9.7 8 11 4.5-1.3 8-6 8-11V5l-8-3z"/>
             <path d="M9 12l2 2 4-4"/>
           </svg>
         </div>
-        <div>
-          <h1>QRShield</h1>
-          <p class="subtitle">Malicious QR Code Verification Registry Using Blockchain</p>
+        <div class="brand-text">
+          <span class="brand-name">QRShield</span>
+          <span class="brand-tag">Blockchain Registry</span>
+        </div>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="#verify" class="nav-link active">Verify QR</a>
+        <a href="#register" class="nav-link">Register</a>
+        <a href="#registry" class="nav-link">Registry</a>
+        <a href="#ledger" class="nav-link">Ledger</a>
+        <a href="#architecture" class="nav-link">Architecture</a>
+        <a href="#contract" class="nav-link">Smart Contract</a>
+      </nav>
+
+      <div class="nav-right">
+        <div id="chainStatusPill" class="status-pill">
+          <span class="status-dot"></span>
+          <span>Syncing Ledger</span>
         </div>
       </div>
-      <div id="chainStatusPill" class="status-pill">Checking chain...</div>
     </div>
   </header>
 
-  <main class="container">
-    <!-- Summary Stats -->
-    <section class="stats-grid" aria-label="Registry Statistics">
-      <div class="stat-card">
-        <span class="stat-label">Verified QRs</span>
-        <strong id="statVerified" class="stat-value text-green">—</strong>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">Revoked QRs</span>
-        <strong id="statRevoked" class="stat-value text-amber">—</strong>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">Flagged Malicious</span>
-        <strong id="statFlagged" class="stat-value text-red">—</strong>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">Mined Blocks</span>
-        <strong id="statBlocks" class="stat-value">—</strong>
-      </div>
-    </section>
-
-    <!-- Navigation Tabs -->
-    <nav class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="scan" role="tab" aria-selected="true">Scan &amp; Verify</button>
-      <button class="tab-btn" data-tab="register" role="tab" aria-selected="false">Register QR (Business)</button>
-      <button class="tab-btn" data-tab="registry" role="tab" aria-selected="false">Registry</button>
-      <button class="tab-btn" data-tab="explorer" role="tab" aria-selected="false">Blockchain Explorer</button>
-    </nav>
-
-    <!-- TAB 1: Scan & Verify -->
-    <section id="tab-scan" class="tab-panel active">
-      <div class="card">
-        <h2>Verify a QR Code Before Opening</h2>
-        <p class="muted">
-          Scan using your camera, upload a QR image, or paste the URL / UPI payment link.
-          QRShield checks its SHA-256 hash on the blockchain and analyzes it for phishing (quishing) indicators.
+  <!-- Hero Section -->
+  <section class="hero">
+    <div class="hero-grid-bg" aria-hidden="true"></div>
+    <div class="container hero-inner">
+      <div class="hero-content">
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          Blockchain Security &amp; Anti-Quishing Platform
+        </div>
+        <h1>Malicious QR Code Verification Registry Using Blockchain</h1>
+        <p class="hero-lead">
+          Businesses cryptographically anchor official payment and URL QR digests onto an immutable,
+          hash-chained ledger. Users scan and authenticate any QR payload <strong>before opening a link or authorizing payment</strong>—stopping QR-code phishing (quishing) at the point of scan.
         </p>
-
-        <div class="scanner-actions">
-          <button id="startCameraBtn" class="btn btn-primary" type="button">Start Camera Scan</button>
-          <button id="stopCameraBtn" class="btn btn-secondary hidden" type="button">Stop Camera</button>
-          <label class="btn btn-secondary file-btn">
-            Upload QR Image
-            <input id="qrFileInput" type="file" accept="image/*" hidden />
-          </label>
-        </div>
-
-        <div id="cameraContainer" class="camera-box hidden">
-          <video id="cameraVideo" playsinline muted></video>
-          <canvas id="cameraCanvas" hidden></canvas>
-          <p class="camera-hint">Point your camera at a QR code to verify it automatically.</p>
-        </div>
-
-        <form id="verifyForm" class="verify-form">
-          <label for="payloadInput">QR Payload (URL, UPI Link, or Text)</label>
-          <div class="input-row">
-            <input
-              id="payloadInput"
-              type="text"
-              placeholder="https://... or upi://pay?pa=..."
-              required
-            />
-            <button class="btn btn-primary" type="submit">Verify Now</button>
-          </div>
-        </form>
-
-        <div class="samples">
-          <span class="muted">Try sample:</span>
-          <button type="button" class="chip" data-sample="https://portal.university.edu/fee-payment">Verified URL</button>
-          <button type="button" class="chip" data-sample="upi://pay?pa=campusstore@okicici&pn=CampusStore&cu=INR">Verified UPI</button>
-          <button type="button" class="chip" data-sample="http://198.51.100.42/free-kyc-update?ref=urgent">Flagged Phishing QR</button>
-          <button type="button" class="chip" data-sample="https://bit.ly/3xFakeKyc">Suspicious Shortener</button>
+        <div class="hero-actions">
+          <a href="#verify" class="btn btn-primary btn-lg">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+            Verify a QR Code
+          </a>
+          <a href="#register" class="btn btn-ghost-light btn-lg">
+            Register Business QR
+          </a>
+          <a href="#contract" class="btn btn-ghost-light btn-lg">
+            View Smart Contract
+          </a>
         </div>
       </div>
 
-      <div id="verifyResult" class="card hidden"></div>
+      <!-- Verification Pipeline -->
+      <div class="pipeline-strip" aria-label="Verification Workflow">
+        <div class="pipeline-step">
+          <span class="step-num">01</span>
+          <div>
+            <strong>QR Capture</strong>
+            <span>Camera, image, or URI</span>
+          </div>
+        </div>
+        <div class="pipeline-arrow" aria-hidden="true">→</div>
+        <div class="pipeline-step">
+          <span class="step-num">02</span>
+          <div>
+            <strong>SHA-256 Digest</strong>
+            <span>256-bit fingerprint</span>
+          </div>
+        </div>
+        <div class="pipeline-arrow" aria-hidden="true">→</div>
+        <div class="pipeline-step">
+          <span class="step-num">03</span>
+          <div>
+            <strong>On-Chain Lookup</strong>
+            <span>State replay check</span>
+          </div>
+        </div>
+        <div class="pipeline-arrow" aria-hidden="true">→</div>
+        <div class="pipeline-step">
+          <span class="step-num">04</span>
+          <div>
+            <strong>Heuristic Audit</strong>
+            <span>Phishing risk scoring</span>
+          </div>
+        </div>
+        <div class="pipeline-arrow" aria-hidden="true">→</div>
+        <div class="pipeline-step">
+          <span class="step-num">05</span>
+          <div>
+            <strong>Trust Verdict</strong>
+            <span>Block or proceed safely</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main class="container main-content">
+    <!-- Overlapping KPI Telemetry Strip -->
+    <section class="kpi-grid" aria-label="Live Registry Metrics">
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">Verified QRs</span>
+          <span class="kpi-icon icon-green">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg>
+          </span>
+        </div>
+        <strong id="statVerified" class="kpi-value">—</strong>
+        <span class="kpi-sub">Active on-chain credentials</span>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">Flagged Malicious</span>
+          <span class="kpi-icon icon-red">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 9v4M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+          </span>
+        </div>
+        <strong id="statFlagged" class="kpi-value">—</strong>
+        <span class="kpi-sub">Community-reported threats</span>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">Revoked QRs</span>
+          <span class="kpi-icon icon-amber">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+          </span>
+        </div>
+        <strong id="statRevoked" class="kpi-value">—</strong>
+        <span class="kpi-sub">Invalidated by owner</span>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">Mined Blocks</span>
+          <span class="kpi-icon icon-blue">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+          </span>
+        </div>
+        <strong id="statBlocks" class="kpi-value">—</strong>
+        <span id="statMeta" class="kpi-sub">SHA-256 PoW ledger</span>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">Trusted Entities</span>
+          <span class="kpi-icon icon-slate">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h1M14 9h1M9 13h1M14 13h1"/></svg>
+          </span>
+        </div>
+        <strong id="statBusinesses" class="kpi-value">—</strong>
+        <span class="kpi-sub">Verified issuers on record</span>
+      </div>
     </section>
 
-    <!-- TAB 2: Register Official QR -->
-    <section id="tab-register" class="tab-panel">
-      <div class="two-col">
-        <div class="card">
-          <h2>Register Official Business QR</h2>
-          <p class="muted">
-            Businesses publish the SHA-256 hash of their official payment or website QR code onto the blockchain
-            so customers can confirm it is genuine.
+    <!-- SECTION 01: Real-Time QR Verification -->
+    <section id="verify" class="section">
+      <div class="section-header">
+        <div>
+          <span class="section-index">SECTION 01</span>
+          <h2>Real-Time QR Code Verification Workbench</h2>
+          <p class="section-desc">
+            Decode via live camera, drag-and-drop image upload, or raw payload entry. Every submission is hashed with SHA-256, checked against the immutable ledger, and evaluated by our heuristic phishing engine.
           </p>
+        </div>
+      </div>
 
-          <form id="registerForm" class="form-stack">
+      <div class="split-grid verify-grid">
+        <!-- Left Input Panel -->
+        <div class="panel">
+          <div class="panel-title-row">
+            <h3>Scanner &amp; Payload Input</h3>
+            <span class="micro-badge">Client-Side Decode</span>
+          </div>
+
+          <div class="scanner-controls">
+            <button id="startCameraBtn" class="btn btn-primary" type="button">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              Scan with Camera
+            </button>
+            <button id="stopCameraBtn" class="btn btn-danger hidden" type="button">
+              Stop Camera
+            </button>
+          </div>
+
+          <div id="cameraContainer" class="camera-box hidden">
+            <div class="camera-frame">
+              <video id="cameraVideo" playsinline muted></video>
+              <div class="scan-reticle" aria-hidden="true"></div>
+            </div>
+            <canvas id="cameraCanvas" hidden></canvas>
+            <p class="camera-hint">Align a QR code inside the frame — verification runs automatically.</p>
+          </div>
+
+          <!-- Drag & Drop Upload Zone -->
+          <label id="dropZone" class="dropzone" for="qrFileInput">
+            <input id="qrFileInput" type="file" accept="image/*" hidden />
+            <div class="dropzone-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <strong>Drop a QR code image here</strong>
+            <span>or click to browse PNG, JPG, or WEBP files</span>
+          </label>
+
+          <div class="divider-label"><span>or paste payload manually</span></div>
+
+          <form id="verifyForm" class="verify-form">
+            <label for="payloadInput">QR Payload String (URL, UPI Payment URI, or Text)</label>
+            <div class="input-group">
+              <input
+                id="payloadInput"
+                type="text"
+                placeholder="https://example.com/pay  or  upi://pay?pa=merchant@bank"
+                autocomplete="off"
+                required
+              />
+              <button class="btn btn-primary" type="submit">Verify</button>
+            </div>
+          </form>
+
+          <div class="sample-section">
+            <span class="sample-label">Quick Verification Scenarios</span>
+            <div class="chip-grid">
+              <button type="button" class="chip chip-green" data-sample="https://portal.university.edu/fee-payment">Verified Portal URL</button>
+              <button type="button" class="chip chip-green" data-sample="upi://pay?pa=campusstore@okicici&pn=CampusStore&cu=INR">Verified UPI Payment</button>
+              <button type="button" class="chip chip-red" data-sample="http://198.51.100.42/free-kyc-update?ref=urgent">Flagged Phishing IP</button>
+              <button type="button" class="chip chip-amber" data-sample="https://bit.ly/3xFakeKyc">URL Shortener</button>
+              <button type="button" class="chip chip-amber" data-sample="https://xn--pypal-4ve.com/login-now">Punycode Homograph</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Verdict Console -->
+        <div class="panel verdict-panel">
+          <div class="panel-title-row">
+            <h3>Verification Verdict Report</h3>
+            <span id="verdictTimestamp" class="micro-badge muted-badge">Awaiting Input</span>
+          </div>
+
+          <div id="verifyResult" class="verdict-empty">
+            <div class="empty-shield" aria-hidden="true">
+              <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2L4 5v6c0 5 3.5 9.7 8 11 4.5-1.3 8-6 8-11V5l-8-3z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+            </div>
+            <h4>Ready to Authenticate QR Payload</h4>
+            <p>Submit a QR image, scan via camera, or select one of the test scenarios on the left to inspect its blockchain provenance and phishing risk score.</p>
+            <div class="empty-checks">
+              <span>&#10003; SHA-256 hash verification</span>
+              <span>&#10003; On-chain issuer lookup</span>
+              <span>&#10003; Revocation &amp; report check</span>
+              <span>&#10003; Real-time URL/UPI heuristics</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 02: Business QR Registration -->
+    <section id="register" class="section">
+      <div class="section-header">
+        <div>
+          <span class="section-index">SECTION 02</span>
+          <h2>Business QR Registration &amp; Official Issuance</h2>
+          <p class="section-desc">
+            Legitimate organizations anchor the SHA-256 digest of their payment or web QR code into a newly mined block. The raw payload is hashed before issuance so any single-character tampering invalidates verification.
+          </p>
+        </div>
+      </div>
+
+      <div class="split-grid register-grid">
+        <div class="panel">
+          <div class="panel-title-row">
+            <h3>Issue Verified QR Credential</h3>
+            <span class="micro-badge">Mines New Block</span>
+          </div>
+
+          <form id="registerForm" class="form-grid">
             <div class="field">
-              <label for="regBusinessName">Business / Organization Name</label>
-              <input id="regBusinessName" type="text" placeholder="e.g. Campus Store Pvt Ltd" required />
+              <label for="regBusinessName">Business / Organization Name <span class="req">*</span></label>
+              <input id="regBusinessName" type="text" placeholder="e.g. Metro Hospital Billing" required />
             </div>
 
             <div class="field">
-              <label for="regDomain">Official Domain</label>
-              <input id="regDomain" type="text" placeholder="e.g. campusstore.in" required />
+              <label for="regDomain">Verified Official Domain <span class="req">*</span></label>
+              <input id="regDomain" type="text" placeholder="e.g. metrohospital.org" required />
             </div>
 
             <div class="field">
-              <label for="regLabel">QR Purpose / Label</label>
-              <input id="regLabel" type="text" placeholder="e.g. Counter #2 UPI Payment" required />
+              <label for="regLabel">QR Purpose / Location Label <span class="req">*</span></label>
+              <input id="regLabel" type="text" placeholder="e.g. Reception Desk UPI Counter #1" required />
             </div>
 
             <div class="field">
-              <label for="regCategory">Category</label>
+              <label for="regCategory">Payload Category <span class="req">*</span></label>
               <select id="regCategory">
-                <option value="url">Website URL</option>
-                <option value="payment">Payment (UPI / Wallet)</option>
-                <option value="document">Document / Portal</option>
+                <option value="url">Website / Portal URL</option>
+                <option value="payment">Payment URI (UPI / Wallet)</option>
+                <option value="document">Official Document / Verification Link</option>
               </select>
             </div>
 
-            <div class="field">
-              <label for="regPayload">Exact QR Payload (URL or UPI String)</label>
-              <input id="regPayload" type="text" placeholder="https://example.com/pay or upi://pay?..." required />
+            <div class="field field-full">
+              <label for="regPayload">Exact Official QR Payload <span class="req">*</span></label>
+              <input id="regPayload" type="text" placeholder="https://pay.metrohospital.org/desk1  or  upi://pay?pa=..." required />
             </div>
 
-            <div class="field">
-              <label for="regWallet">Wallet Address (optional)</label>
-              <input id="regWallet" type="text" placeholder="0x... (auto-generated if empty)" />
+            <div class="field field-full">
+              <label for="regLiveHash">Live SHA-256 Digest Preview (computed in browser)</label>
+              <div class="hash-preview-box">
+                <code id="regLiveHash">Enter a QR payload above to preview its SHA-256 fingerprint...</code>
+              </div>
             </div>
 
-            <button class="btn btn-primary" type="submit">Register &amp; Mine Block</button>
+            <div class="field field-full">
+              <label for="regWallet">Issuer Wallet Address <span class="opt">(optional — auto-derived if omitted)</span></label>
+              <input id="regWallet" type="text" placeholder="0x71C7656EC7ab88b098defB751B7401B5f6d8976F" />
+            </div>
+
+            <div class="field field-full form-submit-row">
+              <button class="btn btn-primary btn-lg" type="submit">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                Anchor Hash &amp; Mine Block
+              </button>
+              <span class="form-note">Creates a persistent PoW block on the ledger and returns a downloadable QR image.</span>
+            </div>
           </form>
         </div>
 
-        <div class="card">
-          <h3>Generated Official QR</h3>
-          <div id="registerOutput" class="empty-state">
-            Submit the form to record your QR hash on the blockchain and generate a downloadable QR code.
+        <div class="panel issuance-panel">
+          <div class="panel-title-row">
+            <h3>Official QR Certificate</h3>
+            <span class="micro-badge">PNG Export</span>
+          </div>
+
+          <div id="registerOutput" class="issuance-empty">
+            <div class="qr-placeholder" aria-hidden="true">
+              <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M7 7h.01M17 7h.01M7 17h.01"/></svg>
+            </div>
+            <h4>No QR Issued Yet</h4>
+            <p>Complete the registration form to cryptographically anchor a QR digest and generate its printable, verifiable QR code.</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 3: Registry -->
-    <section id="tab-registry" class="tab-panel">
-      <div class="card">
-        <div class="panel-header">
-          <div>
-            <h2>On-Chain QR Registry</h2>
-            <p class="muted">Browse verified, revoked, and reported QR hashes stored on the ledger.</p>
+    <!-- SECTION 03: On-Chain Registry -->
+    <section id="registry" class="section">
+      <div class="section-header">
+        <div>
+          <span class="section-index">SECTION 03</span>
+          <h2>On-Chain Verification Registry</h2>
+          <p class="section-desc">
+            Reconstructed deterministically from the genesis block forward. Search by issuer, domain, purpose label, or SHA-256 hash; inspect QR images; verify payloads; or revoke compromised credentials.
+          </p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="toolbar">
+          <div class="search-wrap">
+            <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="registrySearch" type="search" placeholder="Search business, domain, label, or SHA-256 hash..." />
           </div>
-          <div class="filters">
-            <input id="registrySearch" type="search" placeholder="Search business, label, hash..." />
-            <select id="registryFilter">
-              <option value="ALL">All Statuses</option>
-              <option value="VERIFIED">Verified</option>
-              <option value="REVOKED">Revoked</option>
-              <option value="FLAGGED">Flagged</option>
-            </select>
+
+          <div class="filter-pills" id="statusFilterPills" role="group" aria-label="Filter by status">
+            <button type="button" class="filter-pill active" data-status="ALL">All</button>
+            <button type="button" class="filter-pill" data-status="VERIFIED">Verified</button>
+            <button type="button" class="filter-pill" data-status="REVOKED">Revoked</button>
+            <button type="button" class="filter-pill" data-status="FLAGGED">Flagged</button>
           </div>
+
+          <button id="refreshRegistryBtn" class="btn btn-secondary btn-sm" type="button">Refresh</button>
         </div>
 
         <div class="table-wrap">
@@ -186,42 +401,265 @@
             <thead>
               <tr>
                 <th>Status</th>
-                <th>Business / Label</th>
+                <th>Issuer &amp; Purpose</th>
                 <th>Category</th>
-                <th>SHA-256 Hash</th>
+                <th>SHA-256 Digest</th>
                 <th>Block</th>
-                <th>Actions</th>
+                <th>Reports</th>
+                <th class="text-right">Actions</th>
               </tr>
             </thead>
             <tbody id="registryBody">
-              <tr><td colspan="6" class="muted center">Loading registry...</td></tr>
+              <tr><td colspan="7" class="muted center" style="padding:28px;">Loading on-chain records...</td></tr>
             </tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <!-- TAB 4: Blockchain Explorer -->
-    <section id="tab-explorer" class="tab-panel">
-      <div class="card">
-        <div class="panel-header">
-          <div>
-            <h2>Blockchain Ledger Explorer</h2>
-            <p class="muted">Every registration, revocation, and malicious report is sealed in a mined SHA-256 block.</p>
-          </div>
-          <button id="verifyChainBtn" class="btn btn-secondary" type="button">Verify Chain Integrity</button>
+    <!-- SECTION 04: Blockchain Ledger Explorer -->
+    <section id="ledger" class="section">
+      <div class="section-header section-header-row">
+        <div>
+          <span class="section-index">SECTION 04</span>
+          <h2>Immutable Blockchain Ledger Explorer</h2>
+          <p class="section-desc">
+            Every registration, revocation, and malicious report is sealed inside a mined Proof-of-Work block linked to its predecessor by SHA-256 hash. Any retroactive edit breaks every subsequent block link.
+          </p>
         </div>
-        <div id="chainIntegrityBanner" class="banner hidden"></div>
-        <div id="blocksList" class="blocks-list"></div>
+        <button id="verifyChainBtn" class="btn btn-primary" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2L4 5v6c0 5 3.5 9.7 8 11 4.5-1.3 8-6 8-11V5l-8-3z"/><path d="M9 12l2 2 4-4"/></svg>
+          Run Integrity Audit
+        </button>
+      </div>
+
+      <div class="panel">
+        <div class="consensus-bar">
+          <div class="consensus-item">
+            <span>Hash Algorithm</span>
+            <strong>SHA-256 (FIPS 180-4)</strong>
+          </div>
+          <div class="consensus-item">
+            <span>Consensus Mechanism</span>
+            <strong>Proof-of-Work (Difficulty: <span id="consensusDiff">2</span>)</strong>
+          </div>
+          <div class="consensus-item">
+            <span>Latest Block Hash</span>
+            <code id="latestHashShort">—</code>
+          </div>
+          <div class="consensus-item">
+            <span>Genesis Initialized</span>
+            <strong id="genesisDate">—</strong>
+          </div>
+        </div>
+
+        <div id="chainIntegrityBanner" class="audit-banner hidden"></div>
+        <div id="blocksList" class="blocks-timeline"></div>
+      </div>
+    </section>
+
+    <!-- SECTION 05: Architecture, Threat Model & API -->
+    <section id="architecture" class="section">
+      <div class="section-header">
+        <div>
+          <span class="section-index">SECTION 05</span>
+          <h2>System Architecture, Threat Model &amp; REST API</h2>
+          <p class="section-desc">
+            Engineered as a defense-in-depth security platform combining cryptographic provenance on a blockchain with real-time payload inspection before browser or payment app invocation.
+          </p>
+        </div>
+      </div>
+
+      <!-- Threat Model Matrix -->
+      <div class="panel mb-20">
+        <div class="panel-title-row">
+          <h3>Quishing Threat Model &amp; Mitigations</h3>
+          <span class="micro-badge">OWASP / Anti-Phishing</span>
+        </div>
+        <div class="table-wrap">
+          <table class="threat-table">
+            <thead>
+              <tr>
+                <th>Attack Vector</th>
+                <th>Real-World Scenario</th>
+                <th>QRShield Defense Control</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Physical Sticker Overlay</strong></td>
+                <td>Attacker pastes a fraudulent payment QR sticker over a merchant's checkout standee.</td>
+                <td>Digest mismatch: tampered QR hash is absent from the blockchain and displays <code>UNVERIFIED</code> before payment.</td>
+              </tr>
+              <tr>
+                <td><strong>Lookalike / Homograph URLs</strong></td>
+                <td>QR redirects to Punycode domains (e.g., <code>xn--pypal-4ve.com</code>) or raw IP endpoints over HTTP.</td>
+                <td>Heuristic analyzer adds high-severity risk points (+35–40) and blocks direct one-click navigation.</td>
+              </tr>
+              <tr>
+                <td><strong>Obfuscated URL Shorteners</strong></td>
+                <td>Short links (<code>bit.ly</code>, <code>tinyurl.com</code>) hide malicious phishing destinations from visual inspection.</td>
+                <td>Shortener detection flags hidden redirect risk (+30) and requires explicit verification before opening.</td>
+              </tr>
+              <tr>
+                <td><strong>Compromised Legacy QR Posters</strong></td>
+                <td>A business rotates a domain or discovers an old printed poster was abused for redirects.</td>
+                <td>Issuer submits an on-chain <code>REVOKE_QR</code> transaction; scanners immediately display a red <code>REVOKED</code> warning.</td>
+              </tr>
+              <tr>
+                <td><strong>Tampered Registry Database</strong></td>
+                <td>Centralized whitelist database is silently altered by an insider or attacker to mark phishing links safe.</td>
+                <td>Append-only hash-chained ledger; modifying any block invalidates subsequent SHA-256 links detected by integrity audit.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 4 Core Security Specs -->
+      <div class="spec-grid mb-20">
+        <div class="spec-card">
+          <span class="spec-tag">Cryptography</span>
+          <h4>SHA-256 Payload Hashing</h4>
+          <p>Exact QR strings are normalized and hashed into deterministic 256-bit digests. Even a single whitespace or domain-letter edit yields an unrelated hash.</p>
+        </div>
+        <div class="spec-card">
+          <span class="spec-tag">Consensus</span>
+          <h4>PoW Block Chaining</h4>
+          <p>Every transaction is encapsulated inside a block storing <code>previousHash</code>, timestamp, and mined <code>nonce</code> matching the target difficulty prefix.</p>
+        </div>
+        <div class="spec-card">
+          <span class="spec-tag">Heuristics</span>
+          <h4>Multi-Signal Risk Engine</h4>
+          <p>Scores unencrypted HTTP, raw IPs, URL shorteners, Punycode IDNs, <code>@</code> redirects, excessive subdomains, phishing keywords, and invalid UPI parameters.</p>
+        </div>
+        <div class="spec-card">
+          <span class="spec-tag">Governance</span>
+          <h4>Revocation &amp; Reporting</h4>
+          <p>Supports issuer-driven revocation and crowd-sourced threat reporting stored permanently as auditable transactions in the ledger.</p>
+        </div>
+      </div>
+
+      <!-- REST API Reference -->
+      <div class="panel">
+        <div class="panel-title-row">
+          <h3>REST API Reference</h3>
+          <span class="micro-badge">Express + JSON</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Method</th>
+                <th>Endpoint</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/stats</code></td><td>Live registry metrics, entity count, consensus metadata, and chain validity.</td></tr>
+              <tr><td><span class="http-badge http-post">POST</span></td><td><code>/api/verify</code></td><td>Computes SHA-256 hash, checks blockchain state, and returns heuristic risk analysis.</td></tr>
+              <tr><td><span class="http-badge http-post">POST</span></td><td><code>/api/register</code></td><td>Anchors an official business QR digest in a newly mined block and returns PNG data URL.</td></tr>
+              <tr><td><span class="http-badge http-post">POST</span></td><td><code>/api/revoke</code></td><td>Appends a <code>REVOKE_QR</code> transaction to invalidate a compromised QR credential.</td></tr>
+              <tr><td><span class="http-badge http-post">POST</span></td><td><code>/api/report</code></td><td>Records a community phishing report (<code>REPORT_QR</code>) permanently on-chain.</td></tr>
+              <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/registry</code></td><td>Lists, searches, and filters the current replayed state of all QR records.</td></tr>
+              <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/qr-image</code></td><td>Generates a high-contrast PNG QR image data URL for any registered payload.</td></tr>
+              <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/chain</code></td><td>Returns all mined blocks in reverse chronological order with full metadata.</td></tr>
+              <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/chain/verify</code></td><td>Recomputes every block hash, PoW prefix, and parent link to audit ledger integrity.</td></tr>
+              <tr><td><span class="http-badge http-get">GET</span></td><td><code>/api/contract</code></td><td>Serves the production Solidity smart contract source (<code>contracts/QRRegistry.sol</code>).</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 06: Smart Contract -->
+    <section id="contract" class="section">
+      <div class="section-header">
+        <div>
+          <span class="section-index">SECTION 06</span>
+          <h2>EVM Smart Contract Specification</h2>
+          <p class="section-desc">
+            Alongside the zero-setup local blockchain node powering this live interface, the repository ships a production-ready Solidity <code>^0.8.20</code> smart contract ready for deployment on Ethereum Sepolia, Polygon Amoy, or Hardhat.
+          </p>
+        </div>
+      </div>
+
+      <div class="contract-funcs">
+        <div class="func-chip"><code>registerBusiness()</code><span>Onboard verified entity</span></div>
+        <div class="func-chip"><code>registerQR()</code><span>Store official bytes32 hash</span></div>
+        <div class="func-chip"><code>revokeQR()</code><span>Owner-only invalidation</span></div>
+        <div class="func-chip"><code>reportQR()</code><span>Community threat flagging</span></div>
+        <div class="func-chip"><code>verifyQR()</code><span>View-only gasless lookup</span></div>
+      </div>
+
+      <div class="code-window">
+        <div class="code-header">
+          <div class="code-header-left">
+            <span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <code id="contractFilename">contracts/QRRegistry.sol</code>
+            <span class="code-pill" id="contractMeta">Solidity ^0.8.20 &bull; MIT</span>
+          </div>
+          <button id="copyContractBtn" class="btn btn-code" type="button">Copy Source</button>
+        </div>
+        <pre class="code-body"><code id="contractCode">Loading Solidity smart contract source...</code></pre>
       </div>
     </section>
   </main>
 
-  <footer class="footer container">
-    <p>QRShield &mdash; Blockchain Security Mini Project &bull; Smart contract included at <code>contracts/QRRegistry.sol</code></p>
+  <!-- Professional Footer -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <div class="brand-mark brand-mark-sm" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2L4 5v6c0 5 3.5 9.7 8 11 4.5-1.3 8-6 8-11V5l-8-3z"/><path d="M9 12l2 2 4-4"/></svg>
+        </div>
+        <div>
+          <strong>QRShield — Malicious QR Code Verification Registry Using Blockchain</strong>
+          <p>Blockchain Security Mini Project &bull; Node.js, Express, SHA-256 PoW, jsQR, Solidity ^0.8.20</p>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="#verify">Verify</a>
+        <a href="#register">Register</a>
+        <a href="#ledger">Explorer</a>
+        <a href="https://github.com/DHANANJAY-2006/BS-Mini-Project-" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
+      </div>
+    </div>
   </footer>
 
-  <div id="toast" class="toast hidden" role="status"></div>
+  <!-- QR Preview Modal -->
+  <div id="qrModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="qrModalTitle">Registered QR Code</h3>
+        <button type="button" class="icon-close" data-close-modal="qrModal" aria-label="Close">&times;</button>
+      </div>
+      <div id="qrModalBody" class="modal-body center"></div>
+    </div>
+  </div>
+
+  <!-- Action Confirmation / Input Modal -->
+  <div id="actionModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="actionModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="actionModalTitle">Confirm Action</h3>
+        <button type="button" class="icon-close" data-close-modal="actionModal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="actionModalDesc" class="muted"></p>
+        <div id="actionInputWrap" class="field hidden" style="margin-top:12px;">
+          <label id="actionInputLabel" for="actionModalInput">Reason</label>
+          <input id="actionModalInput" type="text" placeholder="Enter reason..." />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" data-close-modal="actionModal">Cancel</button>
+        <button type="button" id="actionConfirmBtn" class="btn btn-primary">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script src="app.js" defer></script>
 </body>
 </html>

@@ -70,14 +70,16 @@ Open **http://localhost:3000** in your browser.
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `/api/stats` | Registry counts and chain validity status |
+| `GET` | `/api/stats` | Registry counts, trusted entity count, consensus metadata & chain validity |
 | `POST` | `/api/verify` | Verify a QR payload hash on-chain + phishing heuristics |
 | `POST` | `/api/register` | Register an official QR hash, mine a block & return PNG QR |
 | `POST` | `/api/revoke` | Revoke a registered QR hash on-chain |
 | `POST` | `/api/report` | Report a suspicious/malicious QR code on-chain |
 | `GET` | `/api/registry` | List/search/filter all on-chain QR records |
+| `GET` | `/api/qr-image` | Generate a high-contrast PNG QR image data URL for any payload |
 | `GET` | `/api/chain` | Fetch all mined blocks in the ledger |
 | `GET` | `/api/chain/verify` | Verify SHA-256 links and PoW integrity across all blocks |
+| `GET` | `/api/contract` | Serve the production Solidity smart contract source (`contracts/QRRegistry.sol`) |
 
 ---
 
